@@ -245,7 +245,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
     var tab by remember { mutableStateOf(AdobeTab.HOME) }
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
-    var showQuickActions by remember { mutableStateOf(true) }
+    var showQuickActions by remember { mutableStateOf(homePreferences(context).getBoolean("show_quick_actions", true)) }
     var templateCategory by remember { mutableStateOf("All") }
     var recentTab by remember { mutableStateOf("Recent") }
     var showSettings by remember { mutableStateOf(false) }
@@ -308,6 +308,9 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 onPick = pickPdf,
                 onFillSign = pickPdfForSigning,
                 onOrganize = pickPdfForOrganization,
+                onCreatePdf = { context.startActivity(Intent(context, MainActivity::class.java).putExtra("create_pdf_from_images", true)) },
+                onMerge = pickPdfsForMerge,
+                onConvert = { pickPdfForTool("PDF to images") },
                 query = query
             )
             AdobeTab.CREATE -> CreateContent(
@@ -348,7 +351,10 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Acrobat PDF preferences", color = AdobeMuted, fontSize = 13.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = showQuickActions, onCheckedChange = { showQuickActions = it })
+                        Checkbox(checked = showQuickActions, onCheckedChange = {
+                            showQuickActions = it
+                            homePreferences(context).edit().putBoolean("show_quick_actions", it).apply()
+                        })
                         Column {
                             Text("Show quick actions in Create", color = AdobeInk, fontWeight = FontWeight.Medium)
                             Text("Keep frequently used PDF actions visible on the Create screen.", color = AdobeMuted, fontSize = 12.sp)
@@ -369,7 +375,8 @@ private fun HomeContent(
     modifier: Modifier, recentTab: String, onRecentTab: (String) -> Unit,
     documents: List<PdfHomeDocument>, onOpenDocument: (Uri) -> Unit,
     onToggleStar: (PdfHomeDocument) -> Unit, onRemoveRecent: (PdfHomeDocument) -> Unit,
-    onPick: () -> Unit, onFillSign: () -> Unit, onOrganize: () -> Unit, query: String
+    onPick: () -> Unit, onFillSign: () -> Unit, onOrganize: () -> Unit,
+    onCreatePdf: () -> Unit, onMerge: () -> Unit, onConvert: () -> Unit, query: String
 ) {
     var moreExpanded by remember { mutableStateOf(false) }
     val visible = documents.filter { it.name.contains(query, true) }
@@ -380,15 +387,15 @@ private fun HomeContent(
         item {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 PromoBanner("Easily edit PDFs", "Fix typos and add text or images to your PDFs.", Color(0xFFF9E8F0), Color(0xFFC52C85), Icons.Default.Edit, onPick, Modifier.width(330.dp))
-                PromoBanner("Convert PDFs", "Turn documents and images into PDFs in a few taps.", Color(0xFFECEBFF), Color(0xFF7865D8), Icons.Default.FileDownload, onPick, Modifier.width(280.dp))
+                PromoBanner("Export PDF pages", "Convert pages into image files you can share.", Color(0xFFECEBFF), Color(0xFF7865D8), Icons.Default.FileDownload, onConvert, Modifier.width(280.dp))
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HomeShortcut("Organize\npages", Icons.Default.Reorder, Color(0xFFEAF6E8), Color(0xFF69A94F), onOrganize, Modifier.weight(1f))
-                HomeShortcut("Create PDF", Icons.Default.PictureAsPdf, Color(0xFFFCEBED), Color(0xFFD84A58), onPick, Modifier.weight(1f))
+                HomeShortcut("Create PDF", Icons.Default.PictureAsPdf, Color(0xFFFCEBED), Color(0xFFD84A58), onCreatePdf, Modifier.weight(1f))
                 HomeShortcut("Edit PDF", Icons.Default.Edit, Color(0xFFFBEAF4), Color(0xFFC52C85), onPick, Modifier.weight(1f))
-                HomeShortcut("Create\nFlashcards", Icons.Default.FolderCopy, Color(0xFFFFF1E2), Color(0xFFD17A24), onPick, Modifier.weight(1f))
+                HomeShortcut("Merge PDFs", Icons.Default.MergeType, Color(0xFFECEBFF), Color(0xFF7865D8), onMerge, Modifier.weight(1f))
                 HomeShortcut("Fill & Sign", Icons.Default.Draw, Color(0xFFF2ECFA), Color(0xFF8B5CC7), onFillSign, Modifier.weight(1f))
             }
         }
