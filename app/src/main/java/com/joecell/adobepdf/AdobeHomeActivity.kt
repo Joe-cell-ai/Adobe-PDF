@@ -824,24 +824,26 @@ private fun ToolsContent(modifier: Modifier, onClick: (String) -> Unit) {
                 }
             }
         } else {
-            items(filtered) { tool ->
-                Card(
-                    Modifier.fillMaxWidth().clickable { onClick(tool.name) },
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFEAF2FF)),
-                            contentAlignment = Alignment.Center
-                        ) { Icon(tool.icon, null, tint = AdobeBlue) }
-                        Spacer(Modifier.width(13.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(tool.name, fontWeight = FontWeight.SemiBold, color = AdobeInk)
-                            Text(tool.detail, color = AdobeMuted, fontSize = 12.sp, lineHeight = 16.sp)
+            items(filtered.chunked(2)) { toolRow ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    toolRow.forEach { tool ->
+                        Card(
+                            Modifier.weight(1f).heightIn(min = 142.dp).clickable { onClick(tool.name) },
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(16.dp),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Box(
+                                    Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFEAF2FF)),
+                                    contentAlignment = Alignment.Center
+                                ) { Icon(tool.icon, null, tint = AdobeBlue, modifier = Modifier.size(22.dp)) }
+                                Text(tool.name, fontWeight = FontWeight.SemiBold, color = AdobeInk, fontSize = 14.sp, maxLines = 2)
+                                Text(tool.detail, color = AdobeMuted, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 3)
+                            }
                         }
-                        Icon(Icons.Default.ChevronRight, null, tint = AdobeMuted)
                     }
+                    if (toolRow.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
