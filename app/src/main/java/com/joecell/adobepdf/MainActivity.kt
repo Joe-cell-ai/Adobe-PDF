@@ -62,6 +62,7 @@ private fun PdfHome() {
     val createPdfFromImages = remember { launchIntent?.getBooleanExtra("create_pdf_from_images", false) == true }
     val fillSignOnOpen = remember { launchIntent?.getBooleanExtra("fill_sign_on_open", false) == true }
     val organizeOnOpen = remember { launchIntent?.getBooleanExtra("organize_pages_on_open", false) == true }
+    val runOcrOnOpen = remember { launchIntent?.getBooleanExtra("run_ocr_on_open", false) == true }
     val engine = remember { PdfEngine(context) }
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(launchUri?.let { listOf(it) } ?: emptyList()) }
@@ -228,6 +229,13 @@ private fun PdfHome() {
         if (organizeOnOpen && launchUri != null) {
             screen = PdfScreen.ORGANIZER
             message = "Reorder, rotate, duplicate, extract or delete pages."
+        }
+    }
+    LaunchedEffect(runOcrOnOpen, launchUri) {
+        val uri = launchUri
+        if (runOcrOnOpen && uri != null) {
+            screen = PdfScreen.VIEWER
+            runOperation("Creating searchable PDF") { engine.createSearchablePdf(uri) }
         }
     }
 

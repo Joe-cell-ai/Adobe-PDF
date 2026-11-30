@@ -127,6 +127,17 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
         }
     }
     val pickPdfForOrganization = { organizePicker.launch(arrayOf("application/pdf")) }
+    val ocrPicker = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val updated = rememberHomeDocument(context, uri, documents.toList())
+            documents.clear()
+            documents.addAll(updated)
+            context.startActivity(Intent(context, MainActivity::class.java).setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra("run_ocr_on_open", true))
+        }
+    }
+    val pickPdfForOcr = { ocrPicker.launch(arrayOf("application/pdf")) }
     val toggleStar: (PdfHomeDocument) -> Unit = { document ->
         val updated = documents.map { if (it.uri == document.uri) it.copy(starred = !it.starred) else it }
         documents.clear(); documents.addAll(updated); persistHomeDocuments(context, updated)
@@ -216,7 +227,9 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
             )
             AdobeTab.SPACES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "PDF Spaces", "Keep related PDFs together. Open a document to start a workspace.", Icons.Default.Dashboard, onOpenWorkspace)
             AdobeTab.FILES -> FilesContent(Modifier.fillMaxSize().padding(inset), documents, query, onOpenPdf, pickPdf, toggleStar, removeRecent)
-            AdobeTab.TOOLS -> ToolsContent(Modifier.fillMaxSize().padding(inset), onOpenWorkspace)
+            AdobeTab.TOOLS -> ToolsContent(Modifier.fillMaxSize().padding(inset)) { toolName ->
+                if (toolName == "OCR PDF") pickPdfForOcr() else onOpenWorkspace()
+            }
         }
     }
 }
@@ -533,7 +546,7 @@ private fun SimpleWorkspaceContent(modifier: Modifier, title: String, subtitle: 
 }
 
 @Composable
-private fun ToolsContent(modifier: Modifier, onClick: () -> Unit) {
+private fun ToolsContent(modifier: Modifier, onClick: (String) -> Unit) {
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("All") }
     data class PdfTool(val name: String, val detail: String, val category: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
@@ -597,7 +610,7 @@ private fun ToolsContent(modifier: Modifier, onClick: () -> Unit) {
         } else {
             items(filtered) { tool ->
                 Card(
-                    Modifier.fillMaxWidth().clickable { onClick() },
+                    Modifier.fillMaxWidth().clickable { onClick(tool.name) },
                     colors = CardDefaults.cardColors(containerColor = Color.White),
                     shape = RoundedCornerShape(14.dp)
                 ) {
