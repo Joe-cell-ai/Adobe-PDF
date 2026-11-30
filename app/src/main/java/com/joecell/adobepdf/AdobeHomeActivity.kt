@@ -528,6 +528,7 @@ private fun HomeShortcut(
 }
 
 @Composable
+@Composable
 private fun CreateContent(
     modifier: Modifier,
     showQuickActions: Boolean,
@@ -543,83 +544,56 @@ private fun CreateContent(
 ) {
     var showTextPdfDialog by remember { mutableStateOf(false) }
     var documentText by remember { mutableStateOf("") }
-    val actions = listOf(
-        Triple("Create PDF", Icons.Default.PictureAsPdf, Color(0xFFFCEBED)),
-        Triple("Create resume", Icons.Default.Description, Color(0xFFEAF5F4)),
-        Triple("Create Flashcards", Icons.Default.FolderCopy, Color(0xFFFFF0D8)),
-        Triple("Edit Image", Icons.Default.Image, Color(0xFFFFF2E7)),
-        Triple("Create flyer", Icons.Default.Article, Color(0xFFF1EAF8)),
-        Triple("WhatsApp Greetings", Icons.Default.CardGiftcard, Color(0xFFFBEAF3)),
-        Triple("Remove background", Icons.Default.ImageSearch, Color(0xFFEAF6EA)),
-        Triple("Export PDF", Icons.Default.PictureAsPdf, Color(0xFFE8F5F4))
-    )
-    LazyColumn(modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 26.dp)) {
+    LazyColumn(
+        modifier.padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 32.dp)
+    ) {
         item {
-            Row(Modifier.fillMaxWidth().background(Color(0xFFEAEAEA)).padding(10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp)); Text("Powered by Adobe Express", fontWeight = FontWeight.SemiBold)
-            }
+            Text("Create a PDF", fontSize = 29.sp, fontWeight = FontWeight.Bold, color = AdobeInk)
+            Text("Turn your content into a PDF document.", color = AdobeMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
         }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Quick actions", fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                IconButton(onClick = onToggleQuick) { Icon(if (showQuickActions) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, "Toggle quick actions") }
-            }
-            if (showQuickActions) {
-                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    actions.chunked(4).forEach { group ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            group.forEach { (label, icon, tint) ->
-                                Column(Modifier.weight(1f).clickable { if (label == "Create PDF") { documentText = ""; showTextPdfDialog = true } else if (label == "Export PDF") onCreatePdf() else onAction() }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(tint), contentAlignment = Alignment.Center) {
-                                        Icon(icon, null, tint = Color(0xFF8B55B8), modifier = Modifier.size(34.dp))
-                                    }
-                                    Spacer(Modifier.height(7.dp))
-                                    Text(label, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 14.sp, minLines = 2)
-                                }
-                            }
-                        }
+            Card(
+                Modifier.fillMaxWidth().clickable { showTextPdfDialog = true },
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF7F7F7)),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFFCEBED)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Description, null, tint = Color(0xFFD52D36), modifier = Modifier.size(28.dp))
                     }
-                }
-            }
-        }
-        item { Text("Templates", fontSize = 25.sp, fontWeight = FontWeight.Bold) }
-        item {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                categories.forEach { item ->
-                    FilterChip(selected = category == item, onClick = { onCategory(item) }, label = { Text(item) })
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Create from text", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdobeInk)
+                        Text("Write or paste content and format it into a multi-page PDF.", fontSize = 12.sp, color = AdobeMuted, lineHeight = 17.sp)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = AdobeMuted)
                 }
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                val firstTitle = when (category) {
-                    "Resume" -> "Professional Resume"
-                    "Instagram post" -> "Make it memorable"
-                    "Card" -> "A little thank you"
-                    else -> "Happy Birthday"
+            Card(
+                Modifier.fillMaxWidth().clickable(onClick = onCreatePdf),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF7F7F7)),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFEAF2FF)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Collections, null, tint = AdobeBlue, modifier = Modifier.size(28.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Create from images", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdobeInk)
+                        Text("Select photos and combine them into a PDF.", fontSize = 12.sp, color = AdobeMuted, lineHeight = 17.sp)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = AdobeMuted)
                 }
-                val secondTitle = when (category) {
-                    "Resume" -> "Modern CV"
-                    "Instagram post" -> "Share your story"
-                    "Card" -> "Best wishes"
-                    else -> "Celebrate today"
-                }
-                TemplatePreview(firstTitle, if (category == "All") "Flyer" else category, Color(0xFFFFF4F4), onAction, Modifier.weight(1f))
-                TemplatePreview(secondTitle, if (category == "All") "Flyer" else category, Color(0xFFFFE9F0), onAction, Modifier.weight(1f))
             }
         }
         item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQuery,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Create an event flyer") },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { IconButton(onClick = onAction) { Icon(Icons.Default.Mic, "Voice search") } },
-                shape = RoundedCornerShape(28.dp),
-                singleLine = true
-            )
+            Text("Create workflow", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = AdobeInk)
+            Text("Your original files remain unchanged. Review the generated PDF in the reader and save a copy.", color = AdobeMuted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 4.dp))
         }
     }
     if (showTextPdfDialog) AlertDialog(
@@ -645,12 +619,7 @@ private fun CreateContent(
                 onCreateTextPdf(content)
             }) { Text("Create PDF") }
         },
-        dismissButton = {
-            Row {
-                TextButton(onClick = { showTextPdfDialog = false; onCreatePdf() }) { Text("Choose images") }
-                TextButton(onClick = { showTextPdfDialog = false }) { Text("Cancel") }
-            }
-        }
+        dismissButton = { TextButton(onClick = { showTextPdfDialog = false }) { Text("Cancel") } }
     )
 }
 
