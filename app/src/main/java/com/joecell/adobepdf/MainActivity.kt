@@ -162,6 +162,10 @@ private fun PdfHome() {
     val rotations = remember { mutableStateMapOf<Int, Int>() }
 
     val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected = it }
+    val pickManyForMerge = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.size >= 2) runOperation("Merging PDFs") { engine.merge(uris) }
+        else if (uris.isNotEmpty()) message = "Select at least two PDFs to merge."
+    }
     val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             selected = listOf(uri)
@@ -523,7 +527,7 @@ private fun PdfHome() {
                             }
                             "Fill & Sign" -> {
                                 AcrobatToolChip("Add signature", Icons.Default.Draw) { showSignatureDialog = true }
-                                AcrobatToolChip("Draw signature", Icons.Default.Gesture) { signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
+                                AcrobatToolChip("Draw signature", Icons.Default.Draw) { signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
                                 AcrobatToolChip("Fill form", Icons.Default.EditNote) {
                                     scope.launch {
                                         busy = true
@@ -540,7 +544,7 @@ private fun PdfHome() {
                             }
                             "Organize" -> {
                                 AcrobatToolChip("Organize pages", Icons.Default.GridView) { screen = PdfScreen.ORGANIZER }
-                                AcrobatToolChip("Merge PDFs", Icons.Default.MergeType) { pickMany.launch(arrayOf("application/pdf")) }
+                                AcrobatToolChip("Merge PDFs", Icons.Default.MergeType) { pickManyForMerge.launch(arrayOf("application/pdf")) }
                                 AcrobatToolChip("Extract pages", Icons.Default.ContentCut) {
                                     runOperation("Extracting first page") { engine.extractPages(uri, listOf(0)) }
                                 }
