@@ -528,7 +528,6 @@ private fun HomeShortcut(
 }
 
 @Composable
-@Composable
 private fun CreateContent(
     modifier: Modifier,
     showQuickActions: Boolean,
