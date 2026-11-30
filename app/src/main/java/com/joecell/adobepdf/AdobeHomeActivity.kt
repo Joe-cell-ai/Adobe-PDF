@@ -459,7 +459,7 @@ private fun ToolsContent(modifier: Modifier, onClick: () -> Unit) {
         PdfTool("Remove blank pages", "Detect and remove empty pages", "Organize", Icons.Default.AutoDelete),
         PdfTool("Compress PDF", "Reduce the size of image-heavy documents", "Optimize", Icons.Default.Compress),
         PdfTool("Crop PDF", "Trim page margins", "Optimize", Icons.Default.Crop),
-        PdfTool("OCR PDF", "Create searchable text from scanned pages", "Convert", Icons.Default.DocumentScanner),
+        PdfTool("OCR PDF", "Create searchable text from scanned pages", "Convert", Icons.Default.Search),
         PdfTool("PDF to images", "Export pages as image files", "Convert", Icons.Default.Image),
         PdfTool("Images to PDF", "Create a PDF from selected photos", "Convert", Icons.Default.Collections),
         PdfTool("Protect PDF", "Add password protection", "Security", Icons.Default.Lock),
@@ -500,7 +500,7 @@ private fun ToolsContent(modifier: Modifier, onClick: () -> Unit) {
         if (filtered.isEmpty()) {
             item {
                 Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.SearchOff, null, tint = AdobeMuted, modifier = Modifier.size(36.dp))
+                    Icon(Icons.Default.Search, null, tint = AdobeMuted, modifier = Modifier.size(36.dp))
                     Text("No matching tools", fontWeight = FontWeight.SemiBold)
                     Text("Try another search or category.", color = AdobeMuted, fontSize = 12.sp)
                 }
