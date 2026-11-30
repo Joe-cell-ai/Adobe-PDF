@@ -1,6 +1,7 @@
 package com.joecell.adobepdf
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -36,19 +37,30 @@ class AdobeHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { MaterialTheme(colorScheme = lightColorScheme(primary = AdobeBlue, background = Color.White)) {
-            AdobeHomeRoot(onOpenWorkspace = { openWorkspace() })
+            AdobeHomeRoot(onOpenWorkspace = { openWorkspace() }, onOpenPdf = { uri -> openPdf(uri) })
         } }
     }
 
     private fun openWorkspace() {
         startActivity(Intent(this, MainActivity::class.java))
     }
+
+    private fun openPdf(uri: Uri) {
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            data = uri
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        })
+    }
 }
 
 private enum class AdobeTab(val label: String) { HOME("Home"), CREATE("Create"), SPACES("PDF Spaces"), FILES("Files"), TOOLS("Tools") }
 
 @Composable
-private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit) {
+private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit) {
+    val pdfPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) onOpenPdf(uri) }
+    val pickPdf = { pdfPicker.launch(arrayOf("application/pdf")) }
     var tab by remember { mutableStateOf(AdobeTab.HOME) }
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
@@ -96,7 +108,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit) {
         },
         floatingActionButton = {
             if (tab == AdobeTab.HOME || tab == AdobeTab.FILES) {
-                FloatingActionButton(onClick = onOpenWorkspace, containerColor = AdobeBlue, contentColor = Color.White) {
+                FloatingActionButton(onClick = pickPdf, containerColor = AdobeBlue, contentColor = Color.White) {
                     Icon(Icons.Default.Add, "Add PDF")
                 }
             }
@@ -109,7 +121,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit) {
                 onRecentTab = { recentTab = it },
                 recent = recent,
                 onOpen = onOpenWorkspace,
-                onPick = onOpenWorkspace,
+                onPick = pickPdf,
                 query = query
             )
             AdobeTab.CREATE -> CreateContent(
@@ -124,7 +136,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit) {
                 onAction = onOpenWorkspace
             )
             AdobeTab.SPACES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "PDF Spaces", "Keep related PDFs together. Open a document to start a workspace.", Icons.Default.Dashboard, onOpenWorkspace)
-            AdobeTab.FILES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "Files", "Browse PDFs stored on your device using the document picker.", Icons.Default.FolderOpen, onOpenWorkspace)
+            AdobeTab.FILES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "Files", "Browse PDFs stored on your device using the document picker.", Icons.Default.FolderOpen, pickPdf)
             AdobeTab.TOOLS -> ToolsContent(Modifier.fillMaxSize().padding(inset), onOpenWorkspace)
         }
     }
