@@ -571,8 +571,14 @@ private fun PdfHome() {
                 val uri = activeUri
                 if (uri == null) Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { Text("Open a PDF first.") }
                 else Column(Modifier.fillMaxSize().padding(padding)) {
-                    Text("Select pages, then choose an action. Original file stays untouched.", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(color = Color.White) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Organize pages", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Select, reorder and manage pages. Your original stays untouched until you save.", color = Color(0xFF666666), fontSize = 12.sp)
+                        }
+                    }
+                    Surface(color = Color.White) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(enabled = !busy && pageOrder.isNotEmpty(), onClick = {
                             runOperation("Applying page order") { engine.rebuild(uri, pageOrder.toList(), rotations.toMap()) }
                         }) { Icon(Icons.Default.Save, null); Text("Apply order") }
@@ -596,10 +602,13 @@ private fun PdfHome() {
                             runOperation("Rotating selected pages") { engine.rebuild(uri, pageOrder.toList(), rotations.toMap()) }
                         }) { Icon(Icons.Default.RotateRight, null); Text("Rotate") }
                     }
+                    }
+                    Surface(color = Color.White) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${selectedPages.size} selected", color = Ink, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { if (selectedPages.size == pageOrder.size) selectedPages.clear() else { selectedPages.clear(); selectedPages.addAll(pageOrder) } }) { Text("Select all") }
+                    }
                     }
                     LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.weight(1f).padding(horizontal = 10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                         gridItemsIndexed(pageOrder) { position, sourceIndex ->
@@ -1090,6 +1099,29 @@ private fun PdfPagePreview(uri: Uri, pageIndex: Int, maxDimension: Int, modifier
             Box(Modifier.fillMaxWidth().height(150.dp).background(Color.White), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
         } else {
             Image(image.asImageBitmap(), contentDescription = "PDF page ${pageIndex + 1}", modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)))
+        }
+    }
+}
+
+@Composable
+private fun AcrobatToolChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean = false,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick),
+        color = if (selected) Color(0xFFE8F0FE) else Color(0xFFF5F5F5),
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Icon(icon, null, tint = if (selected) Accent else Color(0xFF444444), modifier = Modifier.size(18.dp))
+            Text(label, color = if (selected) Accent else Color(0xFF333333), fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
