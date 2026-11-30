@@ -57,7 +57,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PdfHome() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val launchUri = remember { (context as? android.app.Activity)?.intent?.data }
+    val launchIntent = remember { (context as? android.app.Activity)?.intent }
+    val launchUri = remember { launchIntent?.data }
+    val createPdfFromImages = remember { launchIntent?.getBooleanExtra("create_pdf_from_images", false) == true }
     val engine = remember { PdfEngine(context) }
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(launchUri?.let { listOf(it) } ?: emptyList()) }
@@ -200,6 +202,13 @@ private fun PdfHome() {
                 message = "$label completed. Undo is available; save the PDF to keep changes."
             } catch (e: Exception) { beforeSnapshot?.delete(); message = e.message ?: "$label failed." }
             finally { busy = false }
+        }
+    }
+
+    LaunchedEffect(createPdfFromImages) {
+        if (createPdfFromImages) {
+            message = "Choose one or more images to create a PDF."
+            pickImagesForPdf.launch("image/*")
         }
     }
 
