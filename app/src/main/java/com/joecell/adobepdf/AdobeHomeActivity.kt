@@ -319,7 +319,10 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 query = query,
                 onQuery = { query = it },
                 onAction = onOpenWorkspace,
-                onCreatePdf = { context.startActivity(Intent(context, MainActivity::class.java).putExtra("create_pdf_from_images", true)) }
+                onCreatePdf = { context.startActivity(Intent(context, MainActivity::class.java).putExtra("create_pdf_from_images", true)) },
+                onCreateTextPdf = { text ->
+                    context.startActivity(Intent(context, MainActivity::class.java).putExtra("create_pdf_text", text))
+                }
             )
             AdobeTab.SPACES -> PdfSpacesContent(
                 Modifier.fillMaxSize().padding(inset), spaces, createSpace, addDocumentToSpace, removeSpaceDocument, onOpenPdf
@@ -535,8 +538,11 @@ private fun CreateContent(
     query: String,
     onQuery: (String) -> Unit,
     onAction: () -> Unit,
-    onCreatePdf: () -> Unit
+    onCreatePdf: () -> Unit,
+    onCreateTextPdf: (String) -> Unit
 ) {
+    var showTextPdfDialog by remember { mutableStateOf(false) }
+    var documentText by remember { mutableStateOf("") }
     val actions = listOf(
         Triple("Create PDF", Icons.Default.PictureAsPdf, Color(0xFFFCEBED)),
         Triple("Create resume", Icons.Default.Description, Color(0xFFEAF5F4)),
@@ -564,7 +570,7 @@ private fun CreateContent(
                     actions.chunked(4).forEach { group ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             group.forEach { (label, icon, tint) ->
-                                Column(Modifier.weight(1f).clickable { if (label == "Create PDF") onCreatePdf() else onAction() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(Modifier.weight(1f).clickable { if (label == "Create PDF") { documentText = ""; showTextPdfDialog = true } else if (label == "Export PDF") onCreatePdf() else onAction() }, horizontalAlignment = Alignment.CenterHorizontally) {
                                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(tint), contentAlignment = Alignment.Center) {
                                         Icon(icon, null, tint = Color(0xFF8B55B8), modifier = Modifier.size(34.dp))
                                     }
@@ -616,6 +622,36 @@ private fun CreateContent(
             )
         }
     }
+    if (showTextPdfDialog) AlertDialog(
+        onDismissRequest = { showTextPdfDialog = false },
+        title = { Text("Create a PDF") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Type or paste your content. It will be formatted into a paginated PDF on this device.")
+                OutlinedTextField(
+                    value = documentText,
+                    onValueChange = { documentText = it },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp),
+                    placeholder = { Text("Start writing your document…") },
+                    minLines = 5,
+                    maxLines = 10
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = documentText.isNotBlank(), onClick = {
+                val content = documentText.trim()
+                showTextPdfDialog = false
+                onCreateTextPdf(content)
+            }) { Text("Create PDF") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { showTextPdfDialog = false; onCreatePdf() }) { Text("Choose images") }
+                TextButton(onClick = { showTextPdfDialog = false }) { Text("Cancel") }
+            }
+        }
+    )
 }
 
 @Composable
