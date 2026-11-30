@@ -1,8 +1,10 @@
 package com.joecell.adobepdf
 
 import android.content.Intent
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,6 +35,42 @@ private val AdobeInk = Color(0xFF171717)
 private val AdobeMuted = Color(0xFF6B6B6B)
 private val AdobeSurface = Color(0xFFF7F7F7)
 
+private data class PdfHomeDocument(val uri: Uri, val name: String, val starred: Boolean)
+private fun homePreferences(context: Context) = context.getSharedPreferences("acrobat_home_documents", Context.MODE_PRIVATE)
+private fun queryPdfDisplayName(context: Context, uri: Uri): String {
+    return runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: (uri.lastPathSegment?.substringAfterLast('/') ?: "PDF document")
+}
+private fun loadHomeDocuments(context: Context): List<PdfHomeDocument> {
+    val prefs = homePreferences(context)
+    val starred = prefs.getStringSet("starred_uris", emptySet()) ?: emptySet()
+    return prefs.getString("recent_uris", "").orEmpty().lineSequence().filter { it.isNotBlank() }.distinct().mapNotNull { raw ->
+        runCatching {
+            val uri = Uri.parse(raw)
+            val name = prefs.getString("name_$raw", null) ?: queryPdfDisplayName(context, uri)
+            PdfHomeDocument(uri, name, raw in starred)
+        }.getOrNull()
+    }.toList()
+}
+private fun persistHomeDocuments(context: Context, documents: List<PdfHomeDocument>) {
+    val prefs = homePreferences(context)
+    val ordered = documents.map { it.uri.toString() }.distinct()
+    val starred = documents.filter { it.starred }.map { it.uri.toString() }.toSet()
+    val editor = prefs.edit().putString("recent_uris", ordered.joinToString("\n")).putStringSet("starred_uris", starred)
+    documents.forEach { editor.putString("name_\${it.uri}", it.name) }
+    editor.apply()
+}
+private fun rememberHomeDocument(context: Context, uri: Uri, current: List<PdfHomeDocument>): List<PdfHomeDocument> {
+    val existing = current.firstOrNull { it.uri == uri }
+    val document = PdfHomeDocument(uri, existing?.name ?: queryPdfDisplayName(context, uri), existing?.starred ?: false)
+    val updated = listOf(document) + current.filterNot { it.uri == uri }
+    persistHomeDocuments(context, updated)
+    return updated
+}
+
 class AdobeHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,10 +95,24 @@ private enum class AdobeTab(val label: String) { HOME("Home"), CREATE("Create"),
 
 @Composable
 private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit) {
-    val pdfPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri -> if (uri != null) onOpenPdf(uri) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val documents = remember { mutableStateListOf<PdfHomeDocument>().apply { addAll(loadHomeDocuments(context)) } }
+    val pdfPicker = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val updated = rememberHomeDocument(context, uri, documents.toList())
+            documents.clear(); documents.addAll(updated); onOpenPdf(uri)
+        }
+    }
     val pickPdf = { pdfPicker.launch(arrayOf("application/pdf")) }
+    val toggleStar: (PdfHomeDocument) -> Unit = { document ->
+        val updated = documents.map { if (it.uri == document.uri) it.copy(starred = !it.starred) else it }
+        documents.clear(); documents.addAll(updated); persistHomeDocuments(context, updated)
+    }
+    val removeRecent: (PdfHomeDocument) -> Unit = { document ->
+        val updated = documents.filterNot { it.uri == document.uri }
+        documents.clear(); documents.addAll(updated); persistHomeDocuments(context, updated)
+    }
     var tab by remember { mutableStateOf(AdobeTab.HOME) }
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
@@ -119,8 +171,10 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 Modifier.fillMaxSize().padding(inset),
                 recentTab,
                 onRecentTab = { recentTab = it },
-                recent = recent,
-                onOpen = onOpenWorkspace,
+                documents = documents,
+                onOpenDocument = onOpenPdf,
+                onToggleStar = toggleStar,
+                onRemoveRecent = removeRecent,
                 onPick = pickPdf,
                 query = query
             )
@@ -136,7 +190,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 onAction = onOpenWorkspace
             )
             AdobeTab.SPACES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "PDF Spaces", "Keep related PDFs together. Open a document to start a workspace.", Icons.Default.Dashboard, onOpenWorkspace)
-            AdobeTab.FILES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "Files", "Browse PDFs stored on your device using the document picker.", Icons.Default.FolderOpen, pickPdf)
+            AdobeTab.FILES -> FilesContent(Modifier.fillMaxSize().padding(inset), documents, query, onOpenPdf, pickPdf, toggleStar, removeRecent)
             AdobeTab.TOOLS -> ToolsContent(Modifier.fillMaxSize().padding(inset), onOpenWorkspace)
         }
     }
@@ -144,70 +198,38 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
 
 @Composable
 private fun HomeContent(
-    modifier: Modifier,
-    recentTab: String,
-    onRecentTab: (String) -> Unit,
-    recent: List<String>,
-    onOpen: () -> Unit,
-    onPick: () -> Unit,
-    query: String
+    modifier: Modifier, recentTab: String, onRecentTab: (String) -> Unit,
+    documents: List<PdfHomeDocument>, onOpenDocument: (Uri) -> Unit,
+    onToggleStar: (PdfHomeDocument) -> Unit, onRemoveRecent: (PdfHomeDocument) -> Unit,
+    onPick: () -> Unit, query: String
 ) {
     var moreExpanded by remember { mutableStateOf(false) }
-    LazyColumn(
-        modifier.padding(horizontal = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 30.dp)
-    ) {
+    val visible = documents.filter { it.name.contains(query, true) }
+    val shown = when (recentTab) { "Starred" -> visible.filter { it.starred }; "On device" -> emptyList(); else -> visible }
+    LazyColumn(modifier.padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(22.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 30.dp)) {
+        item { Text("Welcome", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.Black) }
         item {
-            Text("Welcome", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-        }
-        item {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                PromoBanner(
-                    "Easily edit PDFs",
-                    "Fix typos and add text or images to your PDFs. Try for 7 days.",
-                    Color(0xFFF9E8F0),
-                    Color(0xFFC52C85),
-                    Icons.Default.Edit,
-                    onOpen,
-                    Modifier.width(330.dp)
-                )
-                PromoBanner(
-                    "Convert PDFs",
-                    "Turn documents and images into PDFs in a few taps.",
-                    Color(0xFFECEBFF),
-                    Color(0xFF7865D8),
-                    Icons.Default.FileDownload,
-                    onPick,
-                    Modifier.width(280.dp)
-                )
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                PromoBanner("Easily edit PDFs", "Fix typos and add text or images to your PDFs.", Color(0xFFF9E8F0), Color(0xFFC52C85), Icons.Default.Edit, onPick, Modifier.width(330.dp))
+                PromoBanner("Convert PDFs", "Turn documents and images into PDFs in a few taps.", Color(0xFFECEBFF), Color(0xFF7865D8), Icons.Default.FileDownload, onPick, Modifier.width(280.dp))
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeShortcut("Organize\\npages", Icons.Default.Reorder, Color(0xFFEAF6E8), Color(0xFF69A94F), onOpen, Modifier.weight(1f))
+                HomeShortcut("Organize\npages", Icons.Default.Reorder, Color(0xFFEAF6E8), Color(0xFF69A94F), onPick, Modifier.weight(1f))
                 HomeShortcut("Create PDF", Icons.Default.PictureAsPdf, Color(0xFFFCEBED), Color(0xFFD84A58), onPick, Modifier.weight(1f))
-                HomeShortcut("Edit PDF", Icons.Default.Edit, Color(0xFFFBEAF4), Color(0xFFC52C85), onOpen, Modifier.weight(1f))
-                HomeShortcut("Create\\nFlashcards", Icons.Default.FolderCopy, Color(0xFFFFF1E2), Color(0xFFD17A24), onOpen, Modifier.weight(1f))
-                HomeShortcut("Fill & Sign", Icons.Default.Draw, Color(0xFFF2ECFA), Color(0xFF8B5CC7), onOpen, Modifier.weight(1f))
+                HomeShortcut("Edit PDF", Icons.Default.Edit, Color(0xFFFBEAF4), Color(0xFFC52C85), onPick, Modifier.weight(1f))
+                HomeShortcut("Create\nFlashcards", Icons.Default.FolderCopy, Color(0xFFFFF1E2), Color(0xFFD17A24), onPick, Modifier.weight(1f))
+                HomeShortcut("Fill & Sign", Icons.Default.Draw, Color(0xFFF2ECFA), Color(0xFF8B5CC7), onPick, Modifier.weight(1f))
             }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 listOf("Recent", "Starred", "On device").forEach { label ->
-                    Column(
-                        Modifier.clickable { onRecentTab(label) }.padding(end = 20.dp),
-                        horizontalAlignment = Alignment.Start
-                    ) {
-                        Text(
-                            label,
-                            color = if (recentTab == label) Color.Black else AdobeMuted,
-                            fontWeight = if (recentTab == label) FontWeight.SemiBold else FontWeight.Normal,
-                            fontSize = 16.sp
-                        )
+                    Column(Modifier.clickable { onRecentTab(label) }.padding(end = 20.dp)) {
+                        Text(label, color = if (recentTab == label) Color.Black else AdobeMuted,
+                            fontWeight = if (recentTab == label) FontWeight.SemiBold else FontWeight.Normal, fontSize = 16.sp)
                         Spacer(Modifier.height(10.dp))
                         Box(Modifier.width(48.dp).height(3.dp).background(if (recentTab == label) Color.Black else Color.Transparent))
                     }
@@ -216,43 +238,84 @@ private fun HomeContent(
                 Box {
                     IconButton(onClick = { moreExpanded = true }) { Icon(Icons.Default.MoreVert, "More options") }
                     DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
-                        DropdownMenuItem(text = { Text("Browse PDFs") }, onClick = { moreExpanded = false; onPick() }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) })
-                        DropdownMenuItem(text = { Text("Open PDF workspace") }, onClick = { moreExpanded = false; onOpen() }, leadingIcon = { Icon(Icons.Default.PictureAsPdf, null) })
+                        DropdownMenuItem(text = { Text("Browse PDFs") }, onClick = { moreExpanded = false; onPick() },
+                            leadingIcon = { Icon(Icons.Default.FolderOpen, null) })
                     }
                 }
             }
         }
-        when (recentTab) {
-            "Recent" -> {
-                val visible = recent.filter { query.isBlank() || it.contains(query, true) }
-                if (visible.isEmpty()) {
-                    item {
-                        EmptyRecent(onPick)
-                    }
-                } else {
-                    items(visible) { name ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onOpen() }.padding(vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F1F1)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.PictureAsPdf, null, tint = Color(0xFFD32F2F), modifier = Modifier.size(31.dp))
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(name.removeSuffix(".pdf"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                                Text("PDF  ·  On device", color = AdobeMuted, fontSize = 12.sp)
-                            }
-                            IconButton(onClick = onOpen) { Icon(Icons.Default.MoreVert, "Document options") }
-                        }
-                        HorizontalDivider(color = Color(0xFFE8E8E8))
-                    }
-                }
+        when {
+            recentTab == "On device" -> item { EmptyRecent(onPick, "Browse PDFs on your device", "Choose a PDF from Downloads or another folder.") }
+            shown.isEmpty() -> item {
+                EmptyRecent(onPick, if (recentTab == "Starred") "No starred PDFs yet" else "No recent PDFs",
+                    if (recentTab == "Starred") "Use the star menu on a document to save it here." else "Open a PDF to see it in your recent documents.")
             }
-            "Starred" -> item { EmptyRecent(onPick, "No starred PDFs yet", "Star a document to find it here.") }
-            else -> item { EmptyRecent(onPick, "PDFs on your device", "Browse files stored on your phone.") }
+            else -> items(shown, key = { it.uri.toString() }) { doc ->
+                PdfDocumentRow(doc, { onOpenDocument(doc.uri) }, { onToggleStar(doc) }, { onRemoveRecent(doc) })
+            }
         }
     }
+}
+
+@Composable
+private fun FilesContent(
+    modifier: Modifier, documents: List<PdfHomeDocument>, query: String, onOpen: (Uri) -> Unit,
+    onPick: () -> Unit, onToggleStar: (PdfHomeDocument) -> Unit, onRemove: (PdfHomeDocument) -> Unit
+) {
+    val filtered = documents.filter { it.name.contains(query, true) }
+    LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp)) {
+        item { Text("Files", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = AdobeInk) }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = AdobeSurface), shape = RoundedCornerShape(14.dp)) {
+                Row(Modifier.fillMaxWidth().clickable { onPick() }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.FolderOpen, null, tint = AdobeBlue, modifier = Modifier.size(30.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Browse files on this device", fontWeight = FontWeight.SemiBold)
+                        Text("Open a PDF from Downloads or another folder", color = AdobeMuted, fontSize = 12.sp)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = AdobeMuted)
+                }
+            }
+        }
+        item { Text("Recently opened", fontWeight = FontWeight.SemiBold, fontSize = 18.sp) }
+        if (filtered.isEmpty()) item { EmptyRecent(onPick, "No documents yet", "PDFs you open will appear here.") }
+        else items(filtered, key = { it.uri.toString() }) { doc ->
+            PdfDocumentRow(doc, { onOpen(doc.uri) }, { onToggleStar(doc) }, { onRemove(doc) })
+        }
+    }
+}
+
+@Composable
+private fun PdfDocumentRow(
+    document: PdfHomeDocument, onOpen: () -> Unit, onToggleStar: () -> Unit, onRemove: () -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable { onOpen() }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(54.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F1F1)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.PictureAsPdf, null, tint = Color(0xFFD32F2F), modifier = Modifier.size(30.dp))
+        }
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text(document.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
+            Text("PDF · On device", color = AdobeMuted, fontSize = 12.sp)
+        }
+        if (document.starred) Icon(Icons.Default.Star, null, tint = Color(0xFFE0A000), modifier = Modifier.size(18.dp))
+        Box {
+            IconButton(onClick = { expanded = true }) { Icon(Icons.Default.MoreVert, "Document options") }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(text = { Text(if (document.starred) "Remove from starred" else "Add to starred") },
+                    leadingIcon = { Icon(if (document.starred) Icons.Default.StarBorder else Icons.Default.Star, null) },
+                    onClick = { expanded = false; onToggleStar() })
+                DropdownMenuItem(text = { Text("Remove from recent") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
+                    onClick = { expanded = false; onRemove() })
+                DropdownMenuItem(text = { Text("Open PDF") }, leadingIcon = { Icon(Icons.Default.OpenInNew, null) },
+                    onClick = { expanded = false; onOpen() })
+            }
+        }
+    }
+    HorizontalDivider(color = Color(0xFFE8E8E8))
 }
 
 @Composable
