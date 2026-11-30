@@ -63,6 +63,7 @@ private fun PdfHome() {
     val fillSignOnOpen = remember { launchIntent?.getBooleanExtra("fill_sign_on_open", false) == true }
     val organizeOnOpen = remember { launchIntent?.getBooleanExtra("organize_pages_on_open", false) == true }
     val runOcrOnOpen = remember { launchIntent?.getBooleanExtra("run_ocr_on_open", false) == true }
+    val compressPdfOnOpen = remember { launchIntent?.getBooleanExtra("compress_pdf_on_open", false) == true }
     val engine = remember { PdfEngine(context) }
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(launchUri?.let { listOf(it) } ?: emptyList()) }
@@ -236,6 +237,13 @@ private fun PdfHome() {
         if (runOcrOnOpen && uri != null) {
             screen = PdfScreen.VIEWER
             runOperation("Creating searchable PDF") { engine.createSearchablePdf(uri) }
+        }
+    }
+    LaunchedEffect(compressPdfOnOpen, launchUri) {
+        if (compressPdfOnOpen && launchUri != null) {
+            screen = PdfScreen.VIEWER
+            showCompressionDialog = true
+            message = "Choose compression quality. The original PDF will remain unchanged until you save the compressed copy."
         }
     }
 
