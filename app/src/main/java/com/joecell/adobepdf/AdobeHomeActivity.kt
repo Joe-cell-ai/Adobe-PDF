@@ -350,8 +350,8 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = showQuickActions, onCheckedChange = { showQuickActions = it })
                         Column {
-                            Text("Show quick actions on Home", color = AdobeInk, fontWeight = FontWeight.Medium)
-                            Text("Keep frequently used PDF actions visible.", color = AdobeMuted, fontSize = 12.sp)
+                            Text("Show quick actions in Create", color = AdobeInk, fontWeight = FontWeight.Medium)
+                            Text("Keep frequently used PDF actions visible on the Create screen.", color = AdobeMuted, fontSize = 12.sp)
                         }
                     }
                     Divider()
