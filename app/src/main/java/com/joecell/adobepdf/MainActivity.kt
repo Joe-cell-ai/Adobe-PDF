@@ -64,6 +64,7 @@ private fun PdfHome() {
     val organizeOnOpen = remember { launchIntent?.getBooleanExtra("organize_pages_on_open", false) == true }
     val runOcrOnOpen = remember { launchIntent?.getBooleanExtra("run_ocr_on_open", false) == true }
     val compressPdfOnOpen = remember { launchIntent?.getBooleanExtra("compress_pdf_on_open", false) == true }
+    val toolActionOnOpen = remember { launchIntent?.getStringExtra("tool_action_on_open").orEmpty() }
     val engine = remember { PdfEngine(context) }
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(launchUri?.let { listOf(it) } ?: emptyList()) }
@@ -244,6 +245,37 @@ private fun PdfHome() {
             screen = PdfScreen.VIEWER
             showCompressionDialog = true
             message = "Choose compression quality. The original PDF will remain unchanged until you save the compressed copy."
+        }
+    }
+    LaunchedEffect(toolActionOnOpen, launchUri) {
+        if (launchUri == null || toolActionOnOpen.isBlank()) return@LaunchedEffect
+        screen = PdfScreen.VIEWER
+        when (toolActionOnOpen) {
+            "Edit PDF" -> message = "PDF editor ready. Use the editing tools above the document."
+            "Fill & Sign" -> showSignatureDialog = true
+            "Add comments" -> showNoteDialog = true
+            "Organize pages", "Split PDF" -> screen = PdfScreen.ORGANIZER
+            "Remove blank pages" -> runOperation("Removing blank pages") { engine.removeBlankPages(launchUri) }
+            "PDF to images" -> {
+                exportLastPage = pageCount.coerceAtLeast(1).toString()
+                showImageExportDialog = true
+            }
+            "Crop PDF" -> showCropDialog = true
+            "Protect PDF" -> showProtectDialog = true
+            "Unlock PDF" -> showUnlockDialog = true
+            "Redact PDF" -> showRedactDialog = true
+            "Edit metadata" -> showMetadataDialog = true
+            "Add form fields" -> {
+                busy = true
+                try {
+                    formFieldNames = withContext(Dispatchers.IO) { engine.listFormFields(launchUri) }
+                    formFieldName = formFieldNames.firstOrNull().orEmpty()
+                    formFieldValue = ""
+                    showFormDialog = true
+                    if (formFieldNames.isEmpty()) message = "This PDF has no existing interactive form fields to fill."
+                } catch (e: Exception) { message = e.message ?: "Could not inspect form fields." }
+                finally { busy = false }
+            }
         }
     }
 

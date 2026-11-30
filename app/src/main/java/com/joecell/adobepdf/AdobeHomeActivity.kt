@@ -149,6 +149,22 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
         }
     }
     val pickPdfForCompression = { compressPicker.launch(arrayOf("application/pdf")) }
+    var pendingToolAction by remember { mutableStateOf("") }
+    val toolPicker = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val updated = rememberHomeDocument(context, uri, documents.toList())
+            documents.clear()
+            documents.addAll(updated)
+            context.startActivity(Intent(context, MainActivity::class.java).setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .putExtra("tool_action_on_open", pendingToolAction))
+        }
+    }
+    val pickPdfForTool: (String) -> Unit = { action ->
+        pendingToolAction = action
+        toolPicker.launch(arrayOf("application/pdf"))
+    }
     val toggleStar: (PdfHomeDocument) -> Unit = { document ->
         val updated = documents.map { if (it.uri == document.uri) it.copy(starred = !it.starred) else it }
         documents.clear(); documents.addAll(updated); persistHomeDocuments(context, updated)
@@ -242,7 +258,9 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 when (toolName) {
                     "OCR PDF" -> pickPdfForOcr()
                     "Compress PDF" -> pickPdfForCompression()
-                    else -> onOpenWorkspace()
+                    "Images to PDF" -> context.startActivity(Intent(context, MainActivity::class.java).putExtra("create_pdf_from_images", true))
+                    "Merge PDFs" -> onOpenWorkspace()
+                    else -> pickPdfForTool(toolName)
                 }
             }
         }
