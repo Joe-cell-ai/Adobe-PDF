@@ -167,10 +167,6 @@ private fun PdfHome() {
             .onFailure { message = it.message ?: "Save failed." }
     }
 
-    val pickImagesForPdf = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { imageUris ->
-        if (imageUris.isNotEmpty()) runOperation("Converting images to PDF") { engine.imagesToPdf(imageUris) }
-    }
-
     LaunchedEffect(activeUri) {
         val uri = activeUri ?: return@LaunchedEffect
         runCatching { withContext(Dispatchers.IO) { engine.pageCount(uri) } }
@@ -207,6 +203,10 @@ private fun PdfHome() {
             } catch (e: Exception) { beforeSnapshot?.delete(); message = e.message ?: "$label failed." }
             finally { busy = false }
         }
+    }
+
+    val pickImagesForPdf = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { imageUris ->
+        if (imageUris.isNotEmpty()) runOperation("Converting images to PDF") { engine.imagesToPdf(imageUris) }
     }
 
     LaunchedEffect(createPdfFromImages) {
