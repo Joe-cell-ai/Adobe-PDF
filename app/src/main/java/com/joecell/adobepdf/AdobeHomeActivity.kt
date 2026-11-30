@@ -116,6 +116,17 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
         }
     }
     val pickPdfForSigning = { fillSignPicker.launch(arrayOf("application/pdf")) }
+    val organizePicker = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val updated = rememberHomeDocument(context, uri, documents.toList())
+            documents.clear()
+            documents.addAll(updated)
+            context.startActivity(Intent(context, MainActivity::class.java).setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra("organize_pages_on_open", true))
+        }
+    }
+    val pickPdfForOrganization = { organizePicker.launch(arrayOf("application/pdf")) }
     val toggleStar: (PdfHomeDocument) -> Unit = { document ->
         val updated = documents.map { if (it.uri == document.uri) it.copy(starred = !it.starred) else it }
         documents.clear(); documents.addAll(updated); persistHomeDocuments(context, updated)
@@ -188,6 +199,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 onRemoveRecent = removeRecent,
                 onPick = pickPdf,
                 onFillSign = pickPdfForSigning,
+                onOrganize = pickPdfForOrganization,
                 query = query
             )
             AdobeTab.CREATE -> CreateContent(
@@ -214,7 +226,7 @@ private fun HomeContent(
     modifier: Modifier, recentTab: String, onRecentTab: (String) -> Unit,
     documents: List<PdfHomeDocument>, onOpenDocument: (Uri) -> Unit,
     onToggleStar: (PdfHomeDocument) -> Unit, onRemoveRecent: (PdfHomeDocument) -> Unit,
-    onPick: () -> Unit, onFillSign: () -> Unit, query: String
+    onPick: () -> Unit, onFillSign: () -> Unit, onOrganize: () -> Unit, query: String
 ) {
     var moreExpanded by remember { mutableStateOf(false) }
     val visible = documents.filter { it.name.contains(query, true) }
@@ -230,7 +242,7 @@ private fun HomeContent(
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeShortcut("Organize\npages", Icons.Default.Reorder, Color(0xFFEAF6E8), Color(0xFF69A94F), onPick, Modifier.weight(1f))
+                HomeShortcut("Organize\npages", Icons.Default.Reorder, Color(0xFFEAF6E8), Color(0xFF69A94F), onOrganize, Modifier.weight(1f))
                 HomeShortcut("Create PDF", Icons.Default.PictureAsPdf, Color(0xFFFCEBED), Color(0xFFD84A58), onPick, Modifier.weight(1f))
                 HomeShortcut("Edit PDF", Icons.Default.Edit, Color(0xFFFBEAF4), Color(0xFFC52C85), onPick, Modifier.weight(1f))
                 HomeShortcut("Create\nFlashcards", Icons.Default.FolderCopy, Color(0xFFFFF1E2), Color(0xFFD17A24), onPick, Modifier.weight(1f))
