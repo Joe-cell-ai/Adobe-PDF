@@ -318,20 +318,26 @@ private fun PdfHome() {
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(if (screen == PdfScreen.HOME) "Acrobat" else if (screen == PdfScreen.VIEWER) "PDF Viewer" else "Organize pages", fontWeight = FontWeight.SemiBold, color = Ink)
-                        Text(if (screen == PdfScreen.HOME) "Your documents" else activeUri?.lastPathSegment?.substringAfterLast('/') ?: "Document", fontSize = 11.sp, color = Color.Gray, maxLines = 1)
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(if (screen == PdfScreen.HOME) "Acrobat" else if (screen == PdfScreen.VIEWER) "Document" else "Organize pages",
+                            fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 18.sp)
+                        Text(if (screen == PdfScreen.HOME) "PDF tools and documents" else activeUri?.lastPathSegment?.substringAfterLast('/') ?: "PDF document",
+                            fontSize = 11.sp, color = Color(0xFF666666), maxLines = 1)
                     }
                 },
                 navigationIcon = {
                     if (screen != PdfScreen.HOME) IconButton(onClick = { screen = if (screen == PdfScreen.ORGANIZER) PdfScreen.VIEWER else PdfScreen.HOME }) {
-                        Icon(Icons.Default.ArrowBack, "Back")
-                    }
+                        Icon(Icons.Default.ArrowBack, "Back", tint = Ink)
+                    } else Icon(Icons.Default.PictureAsPdf, "Acrobat", tint = Color(0xFFDF1F26), modifier = Modifier.padding(start = 16.dp).size(26.dp))
                 },
                 actions = {
-                    if (screen == PdfScreen.VIEWER && activeUri != null) IconButton(onClick = { screen = PdfScreen.ORGANIZER }) { Icon(Icons.Default.GridView, "Organize pages") }
-                    if (screen == PdfScreen.HOME) IconButton(onClick = { pickMany.launch(arrayOf("application/pdf")) }) { Icon(Icons.Default.Add, "Add PDFs") }
-                }
+                    if (screen == PdfScreen.VIEWER && activeUri != null) {
+                        IconButton(onClick = { screen = PdfScreen.ORGANIZER }) { Icon(Icons.Default.GridView, "Organize pages", tint = Ink) }
+                        IconButton(onClick = { showHistoryDialog = true }) { Icon(Icons.Default.MoreVert, "More document actions", tint = Ink) }
+                    }
+                    if (screen == PdfScreen.HOME) IconButton(onClick = { pickMany.launch(arrayOf("application/pdf")) }) { Icon(Icons.Default.Add, "Add PDFs", tint = Ink) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White, titleContentColor = Ink)
             )
         },
         containerColor = Canvas
@@ -433,12 +439,25 @@ private fun PdfHome() {
                 else Column(Modifier.fillMaxSize().padding(padding)) {
                     var zoom by remember(uri) { mutableFloatStateOf(1f) }
                     var pan by remember(uri) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("$pageCount pages · ${(zoom * 100).toInt()}%", color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { zoom = (zoom / 1.25f).coerceAtLeast(0.5f); if (zoom <= 1.001f) pan = androidx.compose.ui.geometry.Offset.Zero }, enabled = zoom > 1.001f) { Icon(Icons.Default.Remove, "Zoom out") }
-                        IconButton(onClick = { zoom = (zoom * 1.25f).coerceAtMost(5f) }) { Icon(Icons.Default.Add, "Zoom in") }
-                        TextButton(onClick = { zoom = 1f; pan = androidx.compose.ui.geometry.Offset.Zero }) { Text("Fit width") }
-                        TextButton(onClick = { zoom = 0.85f; pan = androidx.compose.ui.geometry.Offset.Zero }) { Text("Fit page") }
+                    Surface(color = Color.White, shadowElevation = 1.dp) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text("$pageCount pages", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Viewing at ${(zoom * 100).toInt()}%", color = Color(0xFF777777), fontSize = 11.sp)
+                            }
+                            IconButton(onClick = { zoom = (zoom / 1.25f).coerceAtLeast(0.5f); if (zoom <= 1.001f) pan = androidx.compose.ui.geometry.Offset.Zero }, enabled = zoom > 1.001f) { Icon(Icons.Default.Remove, "Zoom out", tint = Ink) }
+                            IconButton(onClick = { zoom = (zoom * 1.25f).coerceAtMost(5f) }) { Icon(Icons.Default.Add, "Zoom in", tint = Ink) }
+                            TextButton(onClick = { zoom = 1f; pan = androidx.compose.ui.geometry.Offset.Zero }) { Text("Fit", color = Accent) }
+                        }
+                    }
+                    Surface(color = Color.White) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AcrobatToolChip("Edit", Icons.Default.Edit, true) { showTextDialog = true }
+                        AcrobatToolChip("Comment", Icons.Default.Comment) { showNoteDialog = true }
+                        AcrobatToolChip("Fill & Sign", Icons.Default.Draw) { showSignatureDialog = true }
+                        AcrobatToolChip("Organize", Icons.Default.GridView) { screen = PdfScreen.ORGANIZER }
+                        AcrobatToolChip("OCR", Icons.Default.Search) { runOperation("Creating searchable PDF") { engine.createSearchablePdf(uri) } }
                     }
                     Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(enabled = !busy && historyRevision >= 0 && editHistory.canUndo, onClick = { undoEdit() }) { Icon(Icons.Default.Undo, null); Text("Undo") }
@@ -488,7 +507,7 @@ private fun PdfHome() {
                                 finally { busy = false }
                             }
                         }) { Icon(Icons.Default.Tune, null); Text("Edit annotation") }
-
+                    }
                     }
                     LazyColumn(
                         userScrollEnabled = zoom <= 1.001f,
