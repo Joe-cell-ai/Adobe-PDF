@@ -60,6 +60,7 @@ private fun PdfHome() {
     val launchIntent = remember { (context as? android.app.Activity)?.intent }
     val launchUri = remember { launchIntent?.data }
     val createPdfFromImages = remember { launchIntent?.getBooleanExtra("create_pdf_from_images", false) == true }
+    val fillSignOnOpen = remember { launchIntent?.getBooleanExtra("fill_sign_on_open", false) == true }
     val engine = remember { PdfEngine(context) }
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(launchUri?.let { listOf(it) } ?: emptyList()) }
@@ -213,6 +214,13 @@ private fun PdfHome() {
         if (createPdfFromImages) {
             message = "Choose one or more images to create a PDF."
             pickImagesForPdf.launch("image/*")
+        }
+    }
+    LaunchedEffect(fillSignOnOpen, launchUri) {
+        if (fillSignOnOpen && launchUri != null) {
+            screen = PdfScreen.VIEWER
+            showSignatureDialog = true
+            message = "Choose a typed or handwritten signature for this PDF."
         }
     }
 

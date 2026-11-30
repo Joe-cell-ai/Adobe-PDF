@@ -105,6 +105,17 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
         }
     }
     val pickPdf = { pdfPicker.launch(arrayOf("application/pdf")) }
+    val fillSignPicker = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val updated = rememberHomeDocument(context, uri, documents.toList())
+            documents.clear()
+            documents.addAll(updated)
+            context.startActivity(Intent(context, MainActivity::class.java).setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra("fill_sign_on_open", true))
+        }
+    }
+    val pickPdfForSigning = { fillSignPicker.launch(arrayOf("application/pdf")) }
     val toggleStar: (PdfHomeDocument) -> Unit = { document ->
         val updated = documents.map { if (it.uri == document.uri) it.copy(starred = !it.starred) else it }
         documents.clear(); documents.addAll(updated); persistHomeDocuments(context, updated)
@@ -176,6 +187,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 onToggleStar = toggleStar,
                 onRemoveRecent = removeRecent,
                 onPick = pickPdf,
+                onFillSign = pickPdfForSigning,
                 query = query
             )
             AdobeTab.CREATE -> CreateContent(
@@ -202,7 +214,7 @@ private fun HomeContent(
     modifier: Modifier, recentTab: String, onRecentTab: (String) -> Unit,
     documents: List<PdfHomeDocument>, onOpenDocument: (Uri) -> Unit,
     onToggleStar: (PdfHomeDocument) -> Unit, onRemoveRecent: (PdfHomeDocument) -> Unit,
-    onPick: () -> Unit, query: String
+    onPick: () -> Unit, onFillSign: () -> Unit, query: String
 ) {
     var moreExpanded by remember { mutableStateOf(false) }
     val visible = documents.filter { it.name.contains(query, true) }
@@ -222,7 +234,7 @@ private fun HomeContent(
                 HomeShortcut("Create PDF", Icons.Default.PictureAsPdf, Color(0xFFFCEBED), Color(0xFFD84A58), onPick, Modifier.weight(1f))
                 HomeShortcut("Edit PDF", Icons.Default.Edit, Color(0xFFFBEAF4), Color(0xFFC52C85), onPick, Modifier.weight(1f))
                 HomeShortcut("Create\nFlashcards", Icons.Default.FolderCopy, Color(0xFFFFF1E2), Color(0xFFD17A24), onPick, Modifier.weight(1f))
-                HomeShortcut("Fill & Sign", Icons.Default.Draw, Color(0xFFF2ECFA), Color(0xFF8B5CC7), onPick, Modifier.weight(1f))
+                HomeShortcut("Fill & Sign", Icons.Default.Draw, Color(0xFFF2ECFA), Color(0xFF8B5CC7), onFillSign, Modifier.weight(1f))
             }
         }
         item {
