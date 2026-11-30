@@ -340,7 +340,7 @@ private fun PdfHome() {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White, titleContentColor = Ink)
             )
         },
-        containerColor = Canvas
+        containerColor = if (screen == PdfScreen.HOME) Color.White else Color(0xFFF2F2F2)
     ) { padding ->
         when (screen) {
             PdfScreen.HOME -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -507,6 +507,7 @@ private fun PdfHome() {
                                 finally { busy = false }
                             }
                         }) { Icon(Icons.Default.Tune, null); Text("Edit annotation") }
+                    }
                     }
                     }
                     LazyColumn(
