@@ -248,6 +248,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
     var showQuickActions by remember { mutableStateOf(true) }
     var templateCategory by remember { mutableStateOf("All") }
     var recentTab by remember { mutableStateOf("Recent") }
+    var showSettings by remember { mutableStateOf(false) }
     val categories = listOf("All", "Flyer", "Resume", "Instagram post", "Card")
     val recent = remember { mutableStateListOf("Welcome.pdf") }
 
@@ -266,7 +267,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.PictureAsPdf, "Adobe PDF", tint = Color(0xFFED1C24), modifier = Modifier.size(32.dp)); Spacer(Modifier.width(8.dp)); Text("Acrobat", color = AdobeInk, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
                 }
                 IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }) { Icon(Icons.Default.Search, "Search", tint = AdobeInk) }
-                IconButton(onClick = { }) {
+                IconButton(onClick = { showSettings = true }) {
                     Box(Modifier.size(42.dp).clip(RoundedCornerShape(50)).background(Color(0xFFE9E9E9)), contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.Person, "Profile", tint = Color.DarkGray)
                     }
@@ -338,6 +339,28 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 }
             }
         }
+    }
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("Settings") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Acrobat PDF preferences", color = AdobeMuted, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = showQuickActions, onCheckedChange = { showQuickActions = it })
+                        Column {
+                            Text("Show quick actions on Home", color = AdobeInk, fontWeight = FontWeight.Medium)
+                            Text("Keep frequently used PDF actions visible.", color = AdobeMuted, fontSize = 12.sp)
+                        }
+                    }
+                    Divider()
+                    Text("PDF processing is performed on this device. Your original document is kept unchanged until you save an edited copy.",
+                        color = AdobeMuted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } }
+        )
     }
 }
 
