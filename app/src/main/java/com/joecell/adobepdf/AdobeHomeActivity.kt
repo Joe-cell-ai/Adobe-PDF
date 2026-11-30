@@ -316,7 +316,10 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
             AdobeTab.CREATE -> CreateContent(
                 Modifier.fillMaxSize().padding(inset),
                 showQuickActions,
-                onToggleQuick = { showQuickActions = !showQuickActions },
+                onToggleQuick = {
+                    showQuickActions = !showQuickActions
+                    homePreferences(context).edit().putBoolean("show_quick_actions", showQuickActions).apply()
+                },
                 category = templateCategory,
                 onCategory = { templateCategory = it },
                 categories = categories,
@@ -657,6 +660,27 @@ private fun CreateContent(
         item {
             Text("Create a PDF", fontSize = 29.sp, fontWeight = FontWeight.Bold, color = AdobeInk)
             Text("Turn your content into a PDF document.", color = AdobeMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Quick actions", fontWeight = FontWeight.SemiBold, color = AdobeInk)
+                        Text("Keep your common create actions close at hand.", color = AdobeMuted, fontSize = 12.sp)
+                    }
+                    Switch(checked = showQuickActions, onCheckedChange = { onToggleQuick() })
+                }
+                if (showQuickActions) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FilledTonalButton(onClick = { showTextPdfDialog = true }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Description, null); Spacer(Modifier.width(6.dp)); Text("From text")
+                        }
+                        FilledTonalButton(onClick = onCreatePdf, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Collections, null); Spacer(Modifier.width(6.dp)); Text("From images")
+                        }
+                    }
+                }
+            }
         }
         item {
             Card(
