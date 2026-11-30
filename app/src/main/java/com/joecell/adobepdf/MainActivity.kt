@@ -591,6 +591,8 @@ private fun PdfHome() {
                             }
                         }
                     }
+                    }
+                    }
                     LazyColumn(
                         userScrollEnabled = zoom <= 1.001f,
                         modifier = Modifier.weight(1f).fillMaxWidth()
