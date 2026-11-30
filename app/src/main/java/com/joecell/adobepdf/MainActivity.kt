@@ -60,6 +60,7 @@ private fun PdfHome() {
     val launchIntent = remember { (context as? android.app.Activity)?.intent }
     val launchUri = remember { launchIntent?.data }
     val createPdfFromImages = remember { launchIntent?.getBooleanExtra("create_pdf_from_images", false) == true }
+    val createPdfText = remember { launchIntent?.getStringExtra("create_pdf_text") }
     val fillSignOnOpen = remember { launchIntent?.getBooleanExtra("fill_sign_on_open", false) == true }
     val organizeOnOpen = remember { launchIntent?.getBooleanExtra("organize_pages_on_open", false) == true }
     val runOcrOnOpen = remember { launchIntent?.getBooleanExtra("run_ocr_on_open", false) == true }
@@ -224,6 +225,15 @@ private fun PdfHome() {
             runOperation("Merging PDFs") { engine.merge(mergePdfUris) }
         } else if (mergePdfUris.isNotEmpty()) {
             message = "Select at least two PDF files to merge."
+        }
+    }
+
+    LaunchedEffect(createPdfText) {
+        val text = createPdfText
+        if (!text.isNullOrBlank()) {
+            screen = PdfScreen.VIEWER
+            message = "Creating your PDF document."
+            runOperation("Creating PDF") { engine.createPdfFromText("My document", text) }
         }
     }
 
