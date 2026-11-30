@@ -65,6 +65,9 @@ private fun PdfHome() {
     val runOcrOnOpen = remember { launchIntent?.getBooleanExtra("run_ocr_on_open", false) == true }
     val compressPdfOnOpen = remember { launchIntent?.getBooleanExtra("compress_pdf_on_open", false) == true }
     val toolActionOnOpen = remember { launchIntent?.getStringExtra("tool_action_on_open").orEmpty() }
+    val mergePdfUris = remember {
+        launchIntent?.getParcelableArrayListExtra<Uri>("merge_pdf_uris")?.toList().orEmpty()
+    }
     val engine = remember { PdfEngine(context) }
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(launchUri?.let { listOf(it) } ?: emptyList()) }
@@ -203,7 +206,7 @@ private fun PdfHome() {
                 val result = withContext(Dispatchers.IO) { task() }
                 if (beforeSnapshot != null) { editHistory.record(beforeSnapshot!!, result, label); historyRevision++ }
                 output = result
-                if (beforeUri != null) activeUri = Uri.fromFile(result)
+                activeUri = Uri.fromFile(result)
                 message = "$label completed. Undo is available; save the PDF to keep changes."
             } catch (e: Exception) { beforeSnapshot?.delete(); message = e.message ?: "$label failed." }
             finally { busy = false }
@@ -212,6 +215,16 @@ private fun PdfHome() {
 
     val pickImagesForPdf = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { imageUris ->
         if (imageUris.isNotEmpty()) runOperation("Converting images to PDF") { engine.imagesToPdf(imageUris) }
+    }
+
+    LaunchedEffect(mergePdfUris) {
+        if (mergePdfUris.size >= 2) {
+            screen = PdfScreen.VIEWER
+            message = "Combining ${mergePdfUris.size} selected PDFs in the chosen order."
+            runOperation("Merging PDFs") { engine.merge(mergePdfUris) }
+        } else if (mergePdfUris.isNotEmpty()) {
+            message = "Select at least two PDF files to merge."
+        }
     }
 
     LaunchedEffect(createPdfFromImages) {
