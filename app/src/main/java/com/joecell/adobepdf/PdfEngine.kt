@@ -84,13 +84,13 @@ class PdfEngine(private val context: Context) {
                 }
             }
             val safeTitle = title.trim().ifBlank { "Untitled document" }.take(100)
-            var page: PDPage? = null
             var stream: PDPageContentStream? = null
             var y = 0f
             fun startPage(first: Boolean) {
                 stream?.close()
-                page = PDPage(PDRectangle.LETTER).also { document.addPage(it) }
-                stream = PDPageContentStream(document, page)
+                val newPage = PDPage(PDRectangle.LETTER)
+                document.addPage(newPage)
+                stream = PDPageContentStream(document, newPage)
                 y = pageHeight - margin
                 if (first) {
                     stream!!.beginText()
