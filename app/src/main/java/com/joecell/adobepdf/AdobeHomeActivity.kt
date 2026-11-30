@@ -58,7 +58,7 @@ private fun loadHomeDocuments(context: Context): List<PdfHomeDocument> {
 private fun persistHomeDocuments(context: Context, documents: List<PdfHomeDocument>) {
     val prefs = homePreferences(context)
     val ordered = documents.map { it.uri.toString() }.distinct()
-    val starred = documents.filter { it.starred }.map { it.uri.toString() }.toSet()
+    val starred = documents.filter { it.starred }.map { it.uri.toString() }.toMutableSet()
     val editor = prefs.edit().putString("recent_uris", ordered.joinToString("\n")).putStringSet("starred_uris", starred)
     documents.forEach { editor.putString("name_\${it.uri}", it.name) }
     editor.apply()
