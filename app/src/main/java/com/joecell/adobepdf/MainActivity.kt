@@ -57,13 +57,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PdfHome() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val launchUri = remember { (context as? android.app.Activity)?.intent?.data }
     val engine = remember { PdfEngine(context) }
     val scope = rememberCoroutineScope()
-    var selected by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var activeUri by remember { mutableStateOf<Uri?>(null) }
+    var selected by remember { mutableStateOf(launchUri?.let { listOf(it) } ?: emptyList()) }
+    var activeUri by remember { mutableStateOf<Uri?>(launchUri) }
     val editHistory = remember { PdfEditHistory(maxEntries = 30) }
     var historyRevision by remember { mutableIntStateOf(0) }
-    var screen by remember { mutableStateOf(PdfScreen.HOME) }
+    var screen by remember { mutableStateOf(if (launchUri != null) PdfScreen.VIEWER else PdfScreen.HOME) }
     var message by remember { mutableStateOf("Your documents stay on this device during processing.") }
     var busy by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf<File?>(null) }
