@@ -40,9 +40,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val Ink = Color(0xFF15233B)
-private val Accent = Color(0xFF365CF5)
-private val Canvas = Color(0xFFF4F6FB)
+private val Ink = Color(0xFF1B1B1B)
+private val Accent = Color(0xFF1473E6)
+private val Canvas = Color(0xFFFFFFFF)
 
 private enum class PdfScreen { HOME, VIEWER, ORGANIZER }
 
@@ -57,13 +57,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PdfHome() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val launchUri = remember { (context as? android.app.Activity)?.intent?.data }
     val engine = remember { PdfEngine(context) }
     val scope = rememberCoroutineScope()
-    var selected by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var activeUri by remember { mutableStateOf<Uri?>(null) }
+    var selected by remember { mutableStateOf(launchUri?.let { listOf(it) } ?: emptyList()) }
+    var activeUri by remember { mutableStateOf<Uri?>(launchUri) }
     val editHistory = remember { PdfEditHistory(maxEntries = 30) }
     var historyRevision by remember { mutableIntStateOf(0) }
-    var screen by remember { mutableStateOf(PdfScreen.HOME) }
+    var screen by remember { mutableStateOf(if (launchUri != null) PdfScreen.VIEWER else PdfScreen.HOME) }
     var message by remember { mutableStateOf("Your documents stay on this device during processing.") }
     var busy by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf<File?>(null) }
@@ -223,8 +224,8 @@ private fun PdfHome() {
             TopAppBar(
                 title = {
                     Column {
-                        Text(if (screen == PdfScreen.HOME) "Adobe PDF" else if (screen == PdfScreen.VIEWER) "PDF Viewer" else "Organize pages", fontWeight = FontWeight.Bold, color = Ink)
-                        Text(if (screen == PdfScreen.HOME) "Your documents. Your device." else activeUri?.lastPathSegment?.substringAfterLast('/') ?: "Document", fontSize = 11.sp, color = Color.Gray, maxLines = 1)
+                        Text(if (screen == PdfScreen.HOME) "Acrobat" else if (screen == PdfScreen.VIEWER) "PDF Viewer" else "Organize pages", fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text(if (screen == PdfScreen.HOME) "Your documents" else activeUri?.lastPathSegment?.substringAfterLast('/') ?: "Document", fontSize = 11.sp, color = Color.Gray, maxLines = 1)
                     }
                 },
                 navigationIcon = {
@@ -243,12 +244,12 @@ private fun PdfHome() {
         when (screen) {
             PdfScreen.HOME -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Ink), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F5F5)), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("PDF WORKSPACE", color = Color(0xFFB7C8FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("YOUR PDF WORKSPACE", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Text("Everything you need\nto work with PDFs.", color = Color.White, fontSize = 27.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
-                            Text("Read, organize and edit documents with on-device tools.", color = Color(0xFFD7DEEF))
-                            Button(onClick = { pickOne.launch(arrayOf("application/pdf")) }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Ink)) {
+                            Text("Read, organize and edit documents with on-device tools.", color = Color(0xFF666666))
+                            Button(onClick = { pickOne.launch(arrayOf("application/pdf")) }, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)) {
                                 Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text("Open and read PDF")
                             }
                         }

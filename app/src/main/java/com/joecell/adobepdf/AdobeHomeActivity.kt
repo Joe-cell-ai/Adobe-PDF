@@ -1,6 +1,7 @@
 package com.joecell.adobepdf
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -36,19 +37,30 @@ class AdobeHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { MaterialTheme(colorScheme = lightColorScheme(primary = AdobeBlue, background = Color.White)) {
-            AdobeHomeRoot(onOpenWorkspace = { openWorkspace() })
+            AdobeHomeRoot(onOpenWorkspace = { openWorkspace() }, onOpenPdf = { uri -> openPdf(uri) })
         } }
     }
 
     private fun openWorkspace() {
         startActivity(Intent(this, MainActivity::class.java))
     }
+
+    private fun openPdf(uri: Uri) {
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            data = uri
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        })
+    }
 }
 
 private enum class AdobeTab(val label: String) { HOME("Home"), CREATE("Create"), SPACES("PDF Spaces"), FILES("Files"), TOOLS("Tools") }
 
 @Composable
-private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit) {
+private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit) {
+    val pdfPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) onOpenPdf(uri) }
+    val pickPdf = { pdfPicker.launch(arrayOf("application/pdf")) }
     var tab by remember { mutableStateOf(AdobeTab.HOME) }
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
@@ -63,14 +75,14 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit) {
         containerColor = Color.White,
         topBar = {
             Row(
-                Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 24.dp),
+                Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (searchOpen) {
                     OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f),
                         placeholder = { Text("Search PDFs") }, singleLine = true, shape = RoundedCornerShape(24.dp))
                 } else {
-                    Text("Adobe", color = Color(0xFFED1C24), fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.PictureAsPdf, "Adobe PDF", tint = Color(0xFFED1C24), modifier = Modifier.size(32.dp)); Spacer(Modifier.width(8.dp)); Text("Acrobat", color = AdobeInk, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
                 }
                 IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }) { Icon(Icons.Default.Search, "Search", tint = AdobeInk) }
                 IconButton(onClick = { }) {
@@ -96,7 +108,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit) {
         },
         floatingActionButton = {
             if (tab == AdobeTab.HOME || tab == AdobeTab.FILES) {
-                FloatingActionButton(onClick = onOpenWorkspace, containerColor = AdobeBlue, contentColor = Color.White) {
+                FloatingActionButton(onClick = pickPdf, containerColor = AdobeBlue, contentColor = Color.White) {
                     Icon(Icons.Default.Add, "Add PDF")
                 }
             }
@@ -109,7 +121,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit) {
                 onRecentTab = { recentTab = it },
                 recent = recent,
                 onOpen = onOpenWorkspace,
-                onPick = onOpenWorkspace,
+                onPick = pickPdf,
                 query = query
             )
             AdobeTab.CREATE -> CreateContent(
@@ -124,7 +136,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit) {
                 onAction = onOpenWorkspace
             )
             AdobeTab.SPACES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "PDF Spaces", "Keep related PDFs together. Open a document to start a workspace.", Icons.Default.Dashboard, onOpenWorkspace)
-            AdobeTab.FILES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "Files", "Browse PDFs stored on your device using the document picker.", Icons.Default.FolderOpen, onOpenWorkspace)
+            AdobeTab.FILES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "Files", "Browse PDFs stored on your device using the document picker.", Icons.Default.FolderOpen, pickPdf)
             AdobeTab.TOOLS -> ToolsContent(Modifier.fillMaxSize().padding(inset), onOpenWorkspace)
         }
     }
@@ -140,73 +152,170 @@ private fun HomeContent(
     onPick: () -> Unit,
     query: String
 ) {
-    LazyColumn(modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 28.dp)) {
-        item { Text("Welcome", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.Black) }
+    var moreExpanded by remember { mutableStateOf(false) }
+    LazyColumn(
+        modifier.padding(horizontal = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 30.dp)
+    ) {
         item {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF3F8)).clickable { onOpen() }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Edit, null, tint = Color(0xFFC52C85), modifier = Modifier.size(42.dp))
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Easily edit PDFs", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("Fix typos and add text or images to your PDFs.", color = AdobeMuted, fontSize = 14.sp)
-                    Text("Open PDF editor", color = AdobeBlue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                }
-                Icon(Icons.Default.ChevronRight, null)
+            Text("Welcome", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+        }
+        item {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                PromoBanner(
+                    "Easily edit PDFs",
+                    "Fix typos and add text or images to your PDFs. Try for 7 days.",
+                    Color(0xFFF9E8F0),
+                    Color(0xFFC52C85),
+                    Icons.Default.Edit,
+                    onOpen,
+                    Modifier.width(330.dp)
+                )
+                PromoBanner(
+                    "Convert PDFs",
+                    "Turn documents and images into PDFs in a few taps.",
+                    Color(0xFFECEBFF),
+                    Color(0xFF7865D8),
+                    Icons.Default.FileDownload,
+                    onPick,
+                    Modifier.width(280.dp)
+                )
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeShortcut("Organize\npages", Icons.Default.Reorder, Color(0xFFEAF6E8), onOpen, Modifier.weight(1f))
-                HomeShortcut("Create PDF", Icons.Default.PictureAsPdf, Color(0xFFFCEBED), onOpen, Modifier.weight(1f))
-                HomeShortcut("Edit PDF", Icons.Default.Edit, Color(0xFFFBEAF4), onOpen, Modifier.weight(1f))
-                HomeShortcut("Create\nFlashcards", Icons.Default.FolderCopy, Color(0xFFFFF1E2), onOpen, Modifier.weight(1f))
-                HomeShortcut("Fill & Sign", Icons.Default.Draw, Color(0xFFF2ECFA), onOpen, Modifier.weight(1f))
+                HomeShortcut("Organize\\npages", Icons.Default.Reorder, Color(0xFFEAF6E8), Color(0xFF69A94F), onOpen, Modifier.weight(1f))
+                HomeShortcut("Create PDF", Icons.Default.PictureAsPdf, Color(0xFFFCEBED), Color(0xFFD84A58), onPick, Modifier.weight(1f))
+                HomeShortcut("Edit PDF", Icons.Default.Edit, Color(0xFFFBEAF4), Color(0xFFC52C85), onOpen, Modifier.weight(1f))
+                HomeShortcut("Create\\nFlashcards", Icons.Default.FolderCopy, Color(0xFFFFF1E2), Color(0xFFD17A24), onOpen, Modifier.weight(1f))
+                HomeShortcut("Fill & Sign", Icons.Default.Draw, Color(0xFFF2ECFA), Color(0xFF8B5CC7), onOpen, Modifier.weight(1f))
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 listOf("Recent", "Starred", "On device").forEach { label ->
-                    Column(Modifier.clickable { onRecentTab(label) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(label, color = if (recentTab == label) Color.Black else AdobeMuted, fontWeight = if (recentTab == label) FontWeight.SemiBold else FontWeight.Normal)
-                        Spacer(Modifier.height(8.dp))
-                        Box(Modifier.width(54.dp).height(3.dp).background(if (recentTab == label) Color.Black else Color.Transparent))
+                    Column(
+                        Modifier.clickable { onRecentTab(label) }.padding(end = 20.dp),
+                        horizontalAlignment = Alignment.Start
+                    ) {
+                        Text(
+                            label,
+                            color = if (recentTab == label) Color.Black else AdobeMuted,
+                            fontWeight = if (recentTab == label) FontWeight.SemiBold else FontWeight.Normal,
+                            fontSize = 16.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Box(Modifier.width(48.dp).height(3.dp).background(if (recentTab == label) Color.Black else Color.Transparent))
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                Icon(Icons.Default.MoreVert, "More options")
-            }
-        }
-        if (recentTab == "Recent") {
-            items(recent.filter { query.isBlank() || it.contains(query, true) }) { name ->
-                Row(Modifier.fillMaxWidth().clickable { onOpen() }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFFF1F1F1)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.PictureAsPdf, null, tint = Color(0xFFD32F2F), modifier = Modifier.size(28.dp))
+                Box {
+                    IconButton(onClick = { moreExpanded = true }) { Icon(Icons.Default.MoreVert, "More options") }
+                    DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
+                        DropdownMenuItem(text = { Text("Browse PDFs") }, onClick = { moreExpanded = false; onPick() }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) })
+                        DropdownMenuItem(text = { Text("Open PDF workspace") }, onClick = { moreExpanded = false; onOpen() }, leadingIcon = { Icon(Icons.Default.PictureAsPdf, null) })
                     }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(name.removeSuffix(".pdf"), fontWeight = FontWeight.SemiBold)
-                        Text("PDF  ·  On device", color = AdobeMuted, fontSize = 12.sp)
-                    }
-                    Icon(Icons.Default.MoreVert, "Document options")
                 }
-                HorizontalDivider(color = Color(0xFFE8E8E8))
             }
-        } else {
-            item { Text(if (recentTab == "Starred") "Your starred PDFs will appear here." else "Choose a PDF stored on your device.", color = AdobeMuted) }
-            item { OutlinedButton(onClick = onPick) { Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text("Browse PDFs") } }
         }
-        item { OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth()) { Text("Open PDF workspace") } }
+        when (recentTab) {
+            "Recent" -> {
+                val visible = recent.filter { query.isBlank() || it.contains(query, true) }
+                if (visible.isEmpty()) {
+                    item {
+                        EmptyRecent(onPick)
+                    }
+                } else {
+                    items(visible) { name ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onOpen() }.padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F1F1)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.PictureAsPdf, null, tint = Color(0xFFD32F2F), modifier = Modifier.size(31.dp))
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(name.removeSuffix(".pdf"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                Text("PDF  ·  On device", color = AdobeMuted, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = onOpen) { Icon(Icons.Default.MoreVert, "Document options") }
+                        }
+                        HorizontalDivider(color = Color(0xFFE8E8E8))
+                    }
+                }
+            }
+            "Starred" -> item { EmptyRecent(onPick, "No starred PDFs yet", "Star a document to find it here.") }
+            else -> item { EmptyRecent(onPick, "PDFs on your device", "Browse files stored on your phone.") }
+        }
     }
 }
 
 @Composable
-private fun HomeShortcut(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PromoBanner(
+    title: String,
+    subtitle: String,
+    background: Color,
+    accent: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFFE0E0E0)).padding(1.dp)
+            .clip(RoundedCornerShape(11.dp)).background(Color.White).clickable { onClick() },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.width(112.dp).height(128.dp).background(background), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = accent, modifier = Modifier.size(54.dp))
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AdobeInk)
+            Text(subtitle, fontSize = 14.sp, lineHeight = 20.sp, color = AdobeInk)
+        }
+    }
+}
+
+@Composable
+private fun EmptyRecent(
+    onPick: () -> Unit,
+    title: String = "No recent PDFs",
+    subtitle: String = "Choose a PDF from your device to get started."
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(Icons.Default.FolderOpen, null, tint = Color(0xFF8A8A8A), modifier = Modifier.size(34.dp))
+        Text(title, fontWeight = FontWeight.SemiBold)
+        Text(subtitle, color = AdobeMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
+        TextButton(onClick = onPick) { Text("Browse PDFs") }
+    }
+}
+
+@Composable
+private fun HomeShortcut(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    iconTint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Column(modifier.clickable { onClick() }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().aspectRatio(0.86f).clip(RoundedCornerShape(8.dp)).background(tint), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Color(0xFF8A5CC2), modifier = Modifier.size(30.dp))
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(0.88f).clip(RoundedCornerShape(8.dp)).background(tint),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, tint = iconTint, modifier = Modifier.size(36.dp))
         }
         Spacer(Modifier.height(8.dp))
-        Text(label, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 14.sp, color = AdobeInk)
+        Text(label, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 14.sp, color = AdobeInk, minLines = 2)
     }
 }
 
@@ -336,18 +445,95 @@ private fun SimpleWorkspaceContent(modifier: Modifier, title: String, subtitle: 
 
 @Composable
 private fun ToolsContent(modifier: Modifier, onClick: () -> Unit) {
-    val tools = listOf("Organize pages", "Create PDF", "Edit PDF", "Fill & Sign", "Merge PDFs", "Compress PDF", "Crop PDF", "Remove blank pages", "Unlock PDF", "Remove metadata", "PDF to images", "Images to PDF")
-    LazyColumn(modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("All tools", fontSize = 28.sp, fontWeight = FontWeight.Bold) }
-        items(tools) { tool ->
-            Card(Modifier.fillMaxWidth().clickable { onClick() }, colors = CardDefaults.cardColors(containerColor = AdobeSurface)) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.PictureAsPdf, null, tint = AdobeBlue)
-                    Spacer(Modifier.width(14.dp))
-                    Text(tool, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                    Icon(Icons.Default.ChevronRight, null)
+    var search by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("All") }
+    data class PdfTool(val name: String, val detail: String, val category: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+    val tools = listOf(
+        PdfTool("Edit PDF", "Add text, images, highlights, notes and links", "Edit", Icons.Default.Edit),
+        PdfTool("Fill & Sign", "Complete forms and add signatures", "Edit", Icons.Default.Draw),
+        PdfTool("Add form fields", "Inspect and fill interactive PDF forms", "Edit", Icons.Default.EditNote),
+        PdfTool("Add comments", "Highlight, annotate and review pages", "Edit", Icons.Default.Comment),
+        PdfTool("Organize pages", "Reorder, rotate, duplicate, extract or delete pages", "Organize", Icons.Default.Reorder),
+        PdfTool("Merge PDFs", "Combine multiple PDF documents", "Organize", Icons.Default.MergeType),
+        PdfTool("Split PDF", "Extract selected pages into a new document", "Organize", Icons.Default.ContentCut),
+        PdfTool("Remove blank pages", "Detect and remove empty pages", "Organize", Icons.Default.AutoDelete),
+        PdfTool("Compress PDF", "Reduce the size of image-heavy documents", "Optimize", Icons.Default.Compress),
+        PdfTool("Crop PDF", "Trim page margins", "Optimize", Icons.Default.Crop),
+        PdfTool("OCR PDF", "Create searchable text from scanned pages", "Convert", Icons.Default.Search),
+        PdfTool("PDF to images", "Export pages as image files", "Convert", Icons.Default.Image),
+        PdfTool("Images to PDF", "Create a PDF from selected photos", "Convert", Icons.Default.Collections),
+        PdfTool("Protect PDF", "Add password protection", "Security", Icons.Default.Lock),
+        PdfTool("Unlock PDF", "Remove protection with the correct password", "Security", Icons.Default.LockOpen),
+        PdfTool("Redact PDF", "Permanently cover sensitive page content", "Security", Icons.Default.Block),
+        PdfTool("Edit metadata", "Update title, author and document details", "Security", Icons.Default.Info)
+    )
+    val categories = listOf("All", "Edit", "Organize", "Optimize", "Convert", "Security")
+    val filtered = tools.filter {
+        (category == "All" || it.category == category) &&
+            (search.isBlank() || it.name.contains(search, true) || it.detail.contains(search, true))
+    }
+    LazyColumn(
+        modifier.padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp)
+    ) {
+        item { Text("Tools", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = AdobeInk) }
+        item {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Search all PDF tools") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp)
+            )
+        }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                categories.forEach { item ->
+                    FilterChip(selected = category == item, onClick = { category = item }, label = { Text(item) })
                 }
             }
+        }
+        item { Text("${filtered.size} tools", color = AdobeMuted, fontSize = 12.sp) }
+        if (filtered.isEmpty()) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Search, null, tint = AdobeMuted, modifier = Modifier.size(36.dp))
+                    Text("No matching tools", fontWeight = FontWeight.SemiBold)
+                    Text("Try another search or category.", color = AdobeMuted, fontSize = 12.sp)
+                }
+            }
+        } else {
+            items(filtered) { tool ->
+                Card(
+                    Modifier.fillMaxWidth().clickable { onClick() },
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFEAF2FF)),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(tool.icon, null, tint = AdobeBlue) }
+                        Spacer(Modifier.width(13.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(tool.name, fontWeight = FontWeight.SemiBold, color = AdobeInk)
+                            Text(tool.detail, color = AdobeMuted, fontSize = 12.sp, lineHeight = 16.sp)
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = AdobeMuted)
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                "Choose a PDF first to use document tools. Processing stays on your device.",
+                color = AdobeMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
     }
 }
