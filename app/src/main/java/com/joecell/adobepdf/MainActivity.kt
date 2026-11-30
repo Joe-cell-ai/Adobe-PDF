@@ -61,6 +61,7 @@ private fun PdfHome() {
     val launchUri = remember { launchIntent?.data }
     val createPdfFromImages = remember { launchIntent?.getBooleanExtra("create_pdf_from_images", false) == true }
     val fillSignOnOpen = remember { launchIntent?.getBooleanExtra("fill_sign_on_open", false) == true }
+    val organizeOnOpen = remember { launchIntent?.getBooleanExtra("organize_pages_on_open", false) == true }
     val engine = remember { PdfEngine(context) }
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(launchUri?.let { listOf(it) } ?: emptyList()) }
@@ -221,6 +222,12 @@ private fun PdfHome() {
             screen = PdfScreen.VIEWER
             showSignatureDialog = true
             message = "Choose a typed or handwritten signature for this PDF."
+        }
+    }
+    LaunchedEffect(organizeOnOpen, launchUri) {
+        if (organizeOnOpen && launchUri != null) {
+            screen = PdfScreen.ORGANIZER
+            message = "Reorder, rotate, duplicate, extract or delete pages."
         }
     }
 
