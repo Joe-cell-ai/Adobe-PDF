@@ -354,11 +354,11 @@ private fun PdfHome() {
         when (screen) {
             PdfScreen.HOME -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F5F5)), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF242424)), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("YOUR PDF WORKSPACE", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Text("Everything you need\nto work with PDFs.", color = Color.White, fontSize = 27.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
-                            Text("Read, organize and edit documents with on-device tools.", color = Color(0xFF666666))
+                            Text("Read, organize and edit documents with on-device tools.", color = Color(0xFFD0D0D0))
                             Button(onClick = { pickOne.launch(arrayOf("application/pdf")) }, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)) {
                                 Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text("Open and read PDF")
                             }
@@ -461,63 +461,104 @@ private fun PdfHome() {
                     }
                     Surface(color = Color.White) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AcrobatToolChip("Edit", Icons.Default.Edit, true) { showTextDialog = true }
-                        AcrobatToolChip("Comment", Icons.Default.Comment) { showNoteDialog = true }
-                        AcrobatToolChip("Fill & Sign", Icons.Default.Draw) { showSignatureDialog = true }
-                        AcrobatToolChip("Organize", Icons.Default.GridView) { screen = PdfScreen.ORGANIZER }
-                        AcrobatToolChip("OCR", Icons.Default.Search) { runOperation("Creating searchable PDF") { engine.createSearchablePdf(uri) } }
+                    var activeToolCategory by remember(uri) { mutableStateOf("Edit") }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("Edit", "Comment", "Fill & Sign", "Organize", "More").forEach { category ->
+                            FilterChip(
+                                selected = activeToolCategory == category,
+                                onClick = { activeToolCategory = category },
+                                label = { Text(category) },
+                                leadingIcon = {
+                                    Icon(
+                                        when (category) {
+                                            "Edit" -> Icons.Default.Edit
+                                            "Comment" -> Icons.Default.Comment
+                                            "Fill & Sign" -> Icons.Default.Draw
+                                            "Organize" -> Icons.Default.GridView
+                                            else -> Icons.Default.MoreHoriz
+                                        }, null, modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            )
+                        }
                     }
-                    Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = !busy && historyRevision >= 0 && editHistory.canUndo, onClick = { undoEdit() }) { Icon(Icons.Default.Undo, null); Text("Undo") }
-                        OutlinedButton(enabled = !busy && historyRevision >= 0 && editHistory.canRedo, onClick = { redoEdit() }) { Icon(Icons.Default.Redo, null); Text("Redo") }
-                        OutlinedButton(enabled = !busy, onClick = { showHistoryDialog = true }) { Icon(Icons.Default.History, null); Text("History (${editHistory.size})") }
-                        OutlinedButton(enabled = !busy, onClick = { showTextDialog = true }) { Icon(Icons.Default.TextFields, null); Text("Text") }
-                        OutlinedButton(enabled = !busy, onClick = { showImagePlacementDialog = true }) { Icon(Icons.Default.AddPhotoAlternate, null); Text("Image") }
-                        OutlinedButton(enabled = !busy, onClick = { showHighlightDialog = true }) { Icon(Icons.Default.Highlight, null); Text("Highlight") }
-                        OutlinedButton(enabled = !busy, onClick = { showSignatureDialog = true }) { Icon(Icons.Default.Draw, null); Text("Signature") }
-                        OutlinedButton(enabled = !busy, onClick = { showNoteDialog = true }) { Icon(Icons.Default.Comment, null); Text("Note") }
-                        OutlinedButton(enabled = !busy, onClick = { showLinkDialog = true }) { Icon(Icons.Default.Link, null); Text("Link") }
-                        OutlinedButton(enabled = !busy, onClick = { runOperation("Creating searchable PDF") { engine.createSearchablePdf(uri) } }) { Icon(Icons.Default.Search, null); Text("OCR") }
-
-                        OutlinedButton(enabled = !busy, onClick = { showPositionDialog = true }) { Icon(Icons.Default.OpenWith, null); Text("Position text") }
-                        OutlinedButton(enabled = !busy, onClick = { signatureStrokes = emptyList(); showDrawnSignatureDialog = true }) { Icon(Icons.Default.Draw, null); Text("Draw signature") }
-                        OutlinedButton(enabled = !busy, onClick = { showRedactDialog = true }) { Icon(Icons.Default.Block, null); Text("Redact") }
-                        OutlinedButton(enabled = !busy, onClick = {
-                            scope.launch {
-                                busy = true
-                                try {
-                                    formFieldNames = withContext(Dispatchers.IO) { engine.listFormFields(uri) }
-                                    formFieldName = formFieldNames.firstOrNull().orEmpty()
-                                    formFieldValue = ""
-                                    showFormDialog = true
-                                    if (formFieldNames.isEmpty()) message = "This PDF does not contain editable AcroForm fields."
-                                } catch (e: Exception) { message = e.message ?: "Could not inspect form fields." }
-                                finally { busy = false }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        when (activeToolCategory) {
+                            "Edit" -> {
+                                AcrobatToolChip("Add text", Icons.Default.TextFields) { showTextDialog = true }
+                                AcrobatToolChip("Add image", Icons.Default.AddPhotoAlternate) { showImagePlacementDialog = true }
+                                AcrobatToolChip("Position text", Icons.Default.OpenWith) { showPositionDialog = true }
+                                AcrobatToolChip("Redact", Icons.Default.Block) { showRedactDialog = true }
+                                AcrobatToolChip("Crop", Icons.Default.Crop) { showCropDialog = true }
                             }
-                        }) { Icon(Icons.Default.EditNote, null); Text("Fill form") }
-                        OutlinedButton(enabled = !busy, onClick = {
-                            scope.launch {
-                                busy = true
-                                try {
-                                    annotationItems = withContext(Dispatchers.IO) { engine.listPageAnnotations(uri, 0) }
-                                    if (annotationItems.isEmpty()) {
-                                        message = "No editable annotations were found on page 1."
-                                    } else {
-                                        annotationIndex = 0
-                                        val item = annotationItems.first()
-                                        annotationX = item.x.toString()
-                                        annotationY = item.y.toString()
-                                        annotationWidth = item.width.toString()
-                                        annotationHeight = item.height.toString()
-                                        showAnnotationDialog = true
+                            "Comment" -> {
+                                AcrobatToolChip("Highlight", Icons.Default.Highlight) { showHighlightDialog = true }
+                                AcrobatToolChip("Note", Icons.Default.Comment) { showNoteDialog = true }
+                                AcrobatToolChip("Link", Icons.Default.Link) { showLinkDialog = true }
+                                AcrobatToolChip("Edit annotation", Icons.Default.Tune) {
+                                    scope.launch {
+                                        busy = true
+                                        try {
+                                            annotationItems = withContext(Dispatchers.IO) { engine.listPageAnnotations(uri, 0) }
+                                            if (annotationItems.isEmpty()) message = "No editable annotations were found on page 1."
+                                            else {
+                                                annotationIndex = 0
+                                                val item = annotationItems.first()
+                                                annotationX = item.x.toString()
+                                                annotationY = item.y.toString()
+                                                annotationWidth = item.width.toString()
+                                                annotationHeight = item.height.toString()
+                                                showAnnotationDialog = true
+                                            }
+                                        } catch (e: Exception) { message = e.message ?: "Could not inspect annotations." }
+                                        finally { busy = false }
                                     }
-                                } catch (e: Exception) { message = e.message ?: "Could not inspect annotations." }
-                                finally { busy = false }
+                                }
                             }
-                        }) { Icon(Icons.Default.Tune, null); Text("Edit annotation") }
-                    }
-                    }
+                            "Fill & Sign" -> {
+                                AcrobatToolChip("Add signature", Icons.Default.Draw) { showSignatureDialog = true }
+                                AcrobatToolChip("Draw signature", Icons.Default.Gesture) { signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
+                                AcrobatToolChip("Fill form", Icons.Default.EditNote) {
+                                    scope.launch {
+                                        busy = true
+                                        try {
+                                            formFieldNames = withContext(Dispatchers.IO) { engine.listFormFields(uri) }
+                                            formFieldName = formFieldNames.firstOrNull().orEmpty()
+                                            formFieldValue = ""
+                                            showFormDialog = true
+                                            if (formFieldNames.isEmpty()) message = "This PDF does not contain editable AcroForm fields."
+                                        } catch (e: Exception) { message = e.message ?: "Could not inspect form fields." }
+                                        finally { busy = false }
+                                    }
+                                }
+                            }
+                            "Organize" -> {
+                                AcrobatToolChip("Organize pages", Icons.Default.GridView) { screen = PdfScreen.ORGANIZER }
+                                AcrobatToolChip("Merge PDFs", Icons.Default.MergeType) { pickMany.launch(arrayOf("application/pdf")) }
+                                AcrobatToolChip("Extract pages", Icons.Default.ContentCut) {
+                                    runOperation("Extracting first page") { engine.extractPages(uri, listOf(0)) }
+                                }
+                            }
+                            else -> {
+                                AcrobatToolChip("Undo", Icons.Default.Undo) { undoEdit() }
+                                AcrobatToolChip("Redo", Icons.Default.Redo) { redoEdit() }
+                                AcrobatToolChip("History", Icons.Default.History) { showHistoryDialog = true }
+                                AcrobatToolChip("OCR", Icons.Default.Search) { runOperation("Creating searchable PDF") { engine.createSearchablePdf(uri) } }
+                                AcrobatToolChip("Export images", Icons.Default.Image) {
+                                    exportLastPage = pageCount.coerceAtLeast(1).toString()
+                                    showImageExportDialog = true
+                                }
+                                AcrobatToolChip("Metadata", Icons.Default.Info) { showMetadataDialog = true }
+                                AcrobatToolChip("Protect", Icons.Default.Lock) { showProtectDialog = true }
+                                AcrobatToolChip("Unlock", Icons.Default.LockOpen) { showUnlockDialog = true }
+                            }
+                        }
                     }
                     LazyColumn(
                         userScrollEnabled = zoom <= 1.001f,
