@@ -149,6 +149,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
         }
     }
     val pickPdfForCompression = { compressPicker.launch(arrayOf("application/pdf")) }
+    var pendingToolAction by remember { mutableStateOf("") }
     val toolPicker = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -160,7 +161,6 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 .putExtra("tool_action_on_open", pendingToolAction))
         }
     }
-    var pendingToolAction by remember { mutableStateOf("") }
     val pickPdfForTool: (String) -> Unit = { action ->
         pendingToolAction = action
         toolPicker.launch(arrayOf("application/pdf"))
