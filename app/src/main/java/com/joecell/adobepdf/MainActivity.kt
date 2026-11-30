@@ -49,7 +49,16 @@ private enum class PdfScreen { HOME, VIEWER, ORGANIZER }
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme(colorScheme = lightColorScheme(primary = Accent, background = Canvas)) { PdfHome() } }
+        setContent {
+            MaterialTheme(
+                colorScheme = lightColorScheme(primary = Accent, background = Canvas),
+                shapes = Shapes(
+                    small = RoundedCornerShape(10.dp),
+                    medium = RoundedCornerShape(16.dp),
+                    large = RoundedCornerShape(22.dp)
+                )
+            ) { PdfHome() }
+        }
     }
 }
 

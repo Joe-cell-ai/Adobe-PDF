@@ -97,7 +97,7 @@ private fun rememberHomeDocument(context: Context, uri: Uri, current: List<PdfHo
 class AdobeHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme(colorScheme = lightColorScheme(primary = AdobeBlue, background = Color.White)) {
+        setContent { MaterialTheme(colorScheme = lightColorScheme(primary = AdobeBlue, background = Color(0xFFF7F7F7))) {
             AdobeHomeRoot(onOpenWorkspace = { openWorkspace() }, onOpenPdf = { uri -> openPdf(uri) })
         } }
     }
@@ -407,27 +407,101 @@ private fun FilesContent(
     modifier: Modifier, documents: List<PdfHomeDocument>, query: String, onOpen: (Uri) -> Unit,
     onPick: () -> Unit, onToggleStar: (PdfHomeDocument) -> Unit, onRemove: (PdfHomeDocument) -> Unit
 ) {
+    var selectedFilter by remember { mutableStateOf("Recent") }
+    var gridMode by remember { mutableStateOf(false) }
+    var sortExpanded by remember { mutableStateOf(false) }
+    var sortByName by remember { mutableStateOf(false) }
     val filtered = documents.filter { it.name.contains(query, true) }
-    LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp)) {
-        item { Text("Files", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = AdobeInk) }
+        .let { if (selectedFilter == "Starred") it.filter(PdfHomeDocument::starred) else it }
+        .let { if (sortByName) it.sortedBy { doc -> doc.name.lowercase() } else it }
+    LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp)) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = AdobeSurface), shape = RoundedCornerShape(14.dp)) {
-                Row(Modifier.fillMaxWidth().clickable { onPick() }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.FolderOpen, null, tint = AdobeBlue, modifier = Modifier.size(30.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Browse files on this device", fontWeight = FontWeight.SemiBold)
-                        Text("Open a PDF from Downloads or another folder", color = AdobeMuted, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Files", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = AdobeInk)
+                    Text("Your documents, all in one place", color = AdobeMuted, fontSize = 13.sp)
+                }
+                IconButton(onClick = { gridMode = !gridMode }) {
+                    Icon(if (gridMode) Icons.Default.ViewList else Icons.Default.GridView,
+                        if (gridMode) "List view" else "Grid view", tint = AdobeInk)
+                }
+                Box {
+                    IconButton(onClick = { sortExpanded = true }) { Icon(Icons.Default.Sort, "Sort files", tint = AdobeInk) }
+                    DropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
+                        DropdownMenuItem(text = { Text("Sort by recent") }, onClick = { sortByName = false; sortExpanded = false })
+                        DropdownMenuItem(text = { Text("Sort by name") }, onClick = { sortByName = true; sortExpanded = false })
                     }
-                    Icon(Icons.Default.ChevronRight, null, tint = AdobeMuted)
                 }
             }
         }
-        item { Text("Recently opened", fontWeight = FontWeight.SemiBold, fontSize = 18.sp) }
-        if (filtered.isEmpty()) item { EmptyRecent(onPick, "No documents yet", "PDFs you open will appear here.") }
-        else items(filtered, key = { it.uri.toString() }) { doc ->
-            PdfDocumentRow(doc, { onOpen(doc.uri) }, { onToggleStar(doc) }, { onRemove(doc) })
+        item {
+            Card(Modifier.fillMaxWidth().clickable { onPick() },
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF2FF)),
+                shape = RoundedCornerShape(16.dp)) {
+                Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.FolderOpen, null, tint = AdobeBlue, modifier = Modifier.size(25.dp))
+                    }
+                    Spacer(Modifier.width(13.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Browse files on this device", fontWeight = FontWeight.SemiBold, color = AdobeInk)
+                        Text("Open PDFs from Downloads or any folder", color = AdobeMuted, fontSize = 12.sp)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = AdobeBlue)
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Recent", "Starred").forEach { filter ->
+                    FilterChip(selected = selectedFilter == filter, onClick = { selectedFilter = filter },
+                        label = { Text(filter) }, leadingIcon = {
+                            Icon(if (filter == "Starred") Icons.Default.Star else Icons.Default.Schedule, null,
+                                modifier = Modifier.size(16.dp))
+                        })
+                }
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (selectedFilter == "Starred") "Starred documents" else "Recently opened",
+                    fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = AdobeInk, modifier = Modifier.weight(1f))
+                Text("${filtered.size} files", color = AdobeMuted, fontSize = 12.sp)
+            }
+        }
+        if (filtered.isEmpty()) item {
+            EmptyRecent(onPick, if (selectedFilter == "Starred") "No starred PDFs yet" else "No documents yet",
+                if (selectedFilter == "Starred") "Star a document to keep it easy to find." else "PDFs you open will appear here.")
+        } else if (gridMode) {
+            items(filtered.chunked(2)) { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { doc ->
+                        Card(Modifier.weight(1f).clickable { onOpen(doc.uri) }, shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF3F3F3)),
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.PictureAsPdf, null, tint = Color(0xFFD32F2F), modifier = Modifier.size(42.dp))
+                                }
+                                Text(doc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, minLines = 2)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("PDF", color = AdobeMuted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                    IconButton(onClick = { onToggleStar(doc) }, modifier = Modifier.size(30.dp)) {
+                                        Icon(if (doc.starred) Icons.Default.Star else Icons.Default.StarBorder, "Toggle starred",
+                                            tint = if (doc.starred) Color(0xFFE0A000) else AdobeMuted, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        } else {
+            items(filtered, key = { it.uri.toString() }) { doc ->
+                PdfDocumentRow(doc, { onOpen(doc.uri) }, { onToggleStar(doc) }, { onRemove(doc) })
+            }
         }
     }
 }
@@ -437,32 +511,34 @@ private fun PdfDocumentRow(
     document: PdfHomeDocument, onOpen: () -> Unit, onToggleStar: () -> Unit, onRemove: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clickable { onOpen() }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(54.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F1F1)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.PictureAsPdf, null, tint = Color(0xFFD32F2F), modifier = Modifier.size(30.dp))
-        }
-        Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f)) {
-            Text(document.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
-            Text("PDF · On device", color = AdobeMuted, fontSize = 12.sp)
-        }
-        if (document.starred) Icon(Icons.Default.Star, null, tint = Color(0xFFE0A000), modifier = Modifier.size(18.dp))
-        Box {
-            IconButton(onClick = { expanded = true }) { Icon(Icons.Default.MoreVert, "Document options") }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                DropdownMenuItem(text = { Text(if (document.starred) "Remove from starred" else "Add to starred") },
-                    leadingIcon = { Icon(if (document.starred) Icons.Default.StarBorder else Icons.Default.Star, null) },
-                    onClick = { expanded = false; onToggleStar() })
-                DropdownMenuItem(text = { Text("Remove from recent") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
-                    onClick = { expanded = false; onRemove() })
-                DropdownMenuItem(text = { Text("Open PDF") }, leadingIcon = { Icon(Icons.Default.OpenInNew, null) },
-                    onClick = { expanded = false; onOpen() })
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Row(Modifier.fillMaxWidth().clickable { onOpen() }.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFFFEEEE)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.PictureAsPdf, null, tint = Color(0xFFD32F2F), modifier = Modifier.size(29.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(document.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, color = AdobeInk)
+                Text("PDF document · On device", color = AdobeMuted, fontSize = 11.sp)
+            }
+            if (document.starred) Icon(Icons.Default.Star, null, tint = Color(0xFFE0A000), modifier = Modifier.size(17.dp))
+            Box {
+                IconButton(onClick = { expanded = true }) { Icon(Icons.Default.MoreVert, "Document options", tint = AdobeMuted) }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    DropdownMenuItem(text = { Text(if (document.starred) "Remove from starred" else "Add to starred") },
+                        leadingIcon = { Icon(if (document.starred) Icons.Default.StarBorder else Icons.Default.Star, null) },
+                        onClick = { expanded = false; onToggleStar() })
+                    DropdownMenuItem(text = { Text("Remove from recent") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
+                        onClick = { expanded = false; onRemove() })
+                    DropdownMenuItem(text = { Text("Open PDF") }, leadingIcon = { Icon(Icons.Default.OpenInNew, null) },
+                        onClick = { expanded = false; onOpen() })
+                }
             }
         }
     }
-    HorizontalDivider(color = Color(0xFFE8E8E8))
 }
-
 @Composable
 private fun PromoBanner(
     title: String,
@@ -651,56 +727,77 @@ private fun PdfSpacesContent(
     var showCreateDialog by remember { mutableStateOf(false) }
     var newSpaceName by remember { mutableStateOf("") }
     var expandedSpace by remember { mutableStateOf<String?>(null) }
-    LazyColumn(
-        modifier.padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 16.dp, bottom = 30.dp)
-    ) {
+    var search by remember { mutableStateOf("") }
+    val visibleSpaces = spaces.filter { it.name.contains(search, true) || it.documents.any { doc -> doc.name.contains(search, true) } }
+    LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("PDF Spaces", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = AdobeInk)
-                    Text("Organize related documents in one place", color = AdobeMuted, fontSize = 13.sp)
+                    Text("Project workspaces for your PDFs", color = AdobeMuted, fontSize = 13.sp)
                 }
-                Button(onClick = { newSpaceName = ""; showCreateDialog = true }) {
-                    Icon(Icons.Default.Add, null)
-                    Spacer(Modifier.width(5.dp))
-                    Text("New space")
+                FilledTonalButton(onClick = { newSpaceName = ""; showCreateDialog = true },
+                    shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("New space")
                 }
             }
         }
-        if (spaces.isEmpty()) {
+        item {
+            OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Search spaces and documents") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                singleLine = true, shape = RoundedCornerShape(14.dp))
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SpaceSummaryCard("Spaces", spaces.size.toString(), Icons.Default.Folder, Modifier.weight(1f))
+                SpaceSummaryCard("Documents", spaces.sumOf { it.documents.size }.toString(), Icons.Default.PictureAsPdf, Modifier.weight(1f))
+            }
+        }
+        if (visibleSpaces.isEmpty()) {
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = AdobeSurface), shape = RoundedCornerShape(18.dp)) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Default.Dashboard, null, tint = AdobeBlue, modifier = Modifier.size(52.dp))
-                        Text("Your spaces start here", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                        Text("Create a space for a project, client, class or any group of PDFs. Add documents and reopen them whenever you need.", color = AdobeMuted, textAlign = TextAlign.Center)
-                        Button(onClick = { newSpaceName = ""; showCreateDialog = true }) { Text("Create your first space") }
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Default.Dashboard, null, tint = AdobeBlue, modifier = Modifier.size(48.dp))
+                        Text(if (search.isBlank()) "Your spaces start here" else "No matching spaces",
+                            fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                        Text(if (search.isBlank()) "Create a workspace for a project, client, class or collection of PDFs."
+                            else "Try another search or create a new space.", color = AdobeMuted, textAlign = TextAlign.Center)
+                        Button(onClick = { newSpaceName = ""; showCreateDialog = true }) { Text("Create a space") }
                     }
                 }
             }
         } else {
-            items(spaces, key = { it.id }) { space ->
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(visibleSpaces, key = { it.id }) { space ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFEAF2FF)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Folder, null, tint = AdobeBlue)
+                            Box(Modifier.size(48.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFFEAF2FF)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Folder, null, tint = AdobeBlue, modifier = Modifier.size(26.dp))
                             }
                             Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(space.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = AdobeInk)
-                                Text("${space.documents.size} PDF${if (space.documents.size == 1) "" else "s"}", color = AdobeMuted, fontSize = 12.sp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(space.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = AdobeInk)
+                                Text("${space.documents.size} documents · Stored on this device", color = AdobeMuted, fontSize = 11.sp)
                             }
                             IconButton(onClick = { expandedSpace = if (expandedSpace == space.id) null else space.id }) {
                                 Icon(if (expandedSpace == space.id) Icons.Default.ExpandLess else Icons.Default.ExpandMore, "Show documents")
                             }
                             IconButton(onClick = { onAddDocument(space.id) }) { Icon(Icons.Default.Add, "Add PDF", tint = AdobeBlue) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            space.documents.take(4).forEach {
+                                Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFFFEEEE)),
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.PictureAsPdf, null, tint = Color(0xFFD32F2F), modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            if (space.documents.size > 4) Text("+${space.documents.size - 4}", color = AdobeMuted,
+                                modifier = Modifier.align(Alignment.CenterVertically), fontSize = 12.sp)
+                            if (space.documents.isEmpty()) Text("Add PDFs to this space", color = AdobeMuted,
+                                modifier = Modifier.align(Alignment.CenterVertically), fontSize = 12.sp)
                         }
                         if (expandedSpace == space.id) {
                             HorizontalDivider(color = Color(0xFFEAEAEA))
@@ -708,10 +805,11 @@ private fun PdfSpacesContent(
                                 Text("No PDFs in this space yet. Use + to add a document.", color = AdobeMuted, fontSize = 13.sp)
                             } else {
                                 space.documents.forEach { document ->
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.fillMaxWidth().clickable { onOpenDocument(document.uri) },
+                                        verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.PictureAsPdf, null, tint = Color(0xFFDA3B3B))
                                         Spacer(Modifier.width(9.dp))
-                                        Text(document.name, Modifier.weight(1f).clickable { onOpenDocument(document.uri) }, maxLines = 1, color = AdobeInk)
+                                        Text(document.name, Modifier.weight(1f), maxLines = 1, color = AdobeInk, fontSize = 13.sp)
                                         IconButton(onClick = { onRemoveDocument(space.id, document) }) {
                                             Icon(Icons.Default.Close, "Remove from space", tint = AdobeMuted)
                                         }
@@ -726,26 +824,30 @@ private fun PdfSpacesContent(
     }
     if (showCreateDialog) AlertDialog(
         onDismissRequest = { showCreateDialog = false },
-        title = { Text("Create a PDF Space") },
-        text = {
-            OutlinedTextField(
-                value = newSpaceName,
-                onValueChange = { newSpaceName = it },
-                label = { Text("Space name") },
-                placeholder = { Text("e.g. Project proposal") },
-                singleLine = true
-            )
-        },
-        confirmButton = {
-            TextButton(enabled = newSpaceName.isNotBlank(), onClick = {
-                onCreateSpace(newSpaceName)
-                showCreateDialog = false
-            }) { Text("Create") }
-        },
+        title = { Text("Create a PDF Space", fontWeight = FontWeight.SemiBold) },
+        text = { OutlinedTextField(value = newSpaceName, onValueChange = { newSpaceName = it },
+            label = { Text("Space name") }, placeholder = { Text("e.g. Project proposal") },
+            singleLine = true, shape = RoundedCornerShape(12.dp)) },
+        confirmButton = { Button(enabled = newSpaceName.isNotBlank(), onClick = {
+            onCreateSpace(newSpaceName); showCreateDialog = false
+        }) { Text("Create space") } },
         dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") } }
     )
 }
 
+@Composable
+private fun SpaceSummaryCard(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F7FA)), shape = RoundedCornerShape(14.dp)) {
+        Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = AdobeBlue, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(9.dp))
+            Column {
+                Text(value, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = AdobeInk)
+                Text(label, color = AdobeMuted, fontSize = 11.sp)
+            }
+        }
+    }
+}
 @Composable
 private fun SimpleWorkspaceContent(modifier: Modifier, title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     Column(modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
