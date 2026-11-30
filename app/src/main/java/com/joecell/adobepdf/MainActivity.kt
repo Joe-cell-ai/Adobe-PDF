@@ -162,10 +162,6 @@ private fun PdfHome() {
     val rotations = remember { mutableStateMapOf<Int, Int>() }
 
     val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected = it }
-    val pickManyForMerge = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.size >= 2) runOperation("Merging PDFs") { engine.merge(uris) }
-        else if (uris.isNotEmpty()) message = "Select at least two PDFs to merge."
-    }
     val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             selected = listOf(uri)
@@ -225,6 +221,11 @@ private fun PdfHome() {
             } catch (e: Exception) { beforeSnapshot?.delete(); message = e.message ?: "$label failed." }
             finally { busy = false }
         }
+    }
+
+    val pickManyForMerge = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.size >= 2) runOperation("Merging PDFs") { engine.merge(uris) }
+        else if (uris.isNotEmpty()) message = "Select at least two PDFs to merge."
     }
 
     val pickImagesForPdf = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { imageUris ->
