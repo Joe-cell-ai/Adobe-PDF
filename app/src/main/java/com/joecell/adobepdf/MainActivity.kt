@@ -156,6 +156,7 @@ private fun PdfHome() {
     var signatureStrokes by remember { mutableStateOf<List<List<Pair<Float, Float>>>>(emptyList()) }
     var showDrawnSignatureDialog by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
+    var documentMenuExpanded by remember { mutableStateOf(false) }
 
     val pageOrder = remember { mutableStateListOf<Int>() }
     val selectedPages = remember { mutableStateListOf<Int>() }
@@ -333,10 +334,18 @@ private fun PdfHome() {
             TopAppBar(
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(if (screen == PdfScreen.HOME) "Acrobat" else if (screen == PdfScreen.VIEWER) "Document" else "Organize pages",
-                            fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 18.sp)
-                        Text(if (screen == PdfScreen.HOME) "PDF tools and documents" else activeUri?.lastPathSegment?.substringAfterLast('/') ?: "PDF document",
-                            fontSize = 11.sp, color = Color(0xFF666666), maxLines = 1)
+                        Text(
+                            if (screen == PdfScreen.HOME) "Acrobat"
+                            else activeUri?.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                                ?: if (screen == PdfScreen.ORGANIZER) "Organize pages" else "PDF document",
+                            fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 16.sp, maxLines = 1
+                        )
+                        Text(
+                            if (screen == PdfScreen.HOME) "PDF tools and documents"
+                            else if (screen == PdfScreen.VIEWER) "PDF · $pageCount pages"
+                            else "Select, reorder and manage pages",
+                            fontSize = 11.sp, color = Color(0xFF666666), maxLines = 1
+                        )
                     }
                 },
                 navigationIcon = {
@@ -347,7 +356,24 @@ private fun PdfHome() {
                 actions = {
                     if (screen == PdfScreen.VIEWER && activeUri != null) {
                         IconButton(onClick = { screen = PdfScreen.ORGANIZER }) { Icon(Icons.Default.GridView, "Organize pages", tint = Ink) }
-                        IconButton(onClick = { showHistoryDialog = true }) { Icon(Icons.Default.MoreVert, "More document actions", tint = Ink) }
+                        IconButton(onClick = { showHistoryDialog = true }) { Icon(Icons.Default.History, "Edit history", tint = Ink) }
+                        Box {
+                            IconButton(onClick = { documentMenuExpanded = true }) { Icon(Icons.Default.MoreVert, "Document options", tint = Ink) }
+                            DropdownMenu(expanded = documentMenuExpanded, onDismissRequest = { documentMenuExpanded = false }) {
+                                DropdownMenuItem(text = { Text("Document properties") }, leadingIcon = { Icon(Icons.Default.Info, null) },
+                                    onClick = { documentMenuExpanded = false; showMetadataDialog = true })
+                                DropdownMenuItem(text = { Text("Crop pages") }, leadingIcon = { Icon(Icons.Default.Crop, null) },
+                                    onClick = { documentMenuExpanded = false; showCropDialog = true })
+                                DropdownMenuItem(text = { Text("Protect PDF") }, leadingIcon = { Icon(Icons.Default.Lock, null) },
+                                    onClick = { documentMenuExpanded = false; showProtectDialog = true })
+                                DropdownMenuItem(text = { Text("Unlock PDF") }, leadingIcon = { Icon(Icons.Default.LockOpen, null) },
+                                    onClick = { documentMenuExpanded = false; showUnlockDialog = true })
+                                if (output != null) {
+                                    DropdownMenuItem(text = { Text("Save a copy") }, leadingIcon = { Icon(Icons.Default.SaveAlt, null) },
+                                        onClick = { documentMenuExpanded = false; saveFile.launch(output!!.name) })
+                                }
+                            }
+                        }
                     }
                     if (screen == PdfScreen.HOME) IconButton(onClick = { pickMany.launch(arrayOf("application/pdf")) }) { Icon(Icons.Default.Add, "Add PDFs", tint = Ink) }
                 },
