@@ -187,7 +187,8 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 categories = categories,
                 query = query,
                 onQuery = { query = it },
-                onAction = onOpenWorkspace
+                onAction = onOpenWorkspace,
+                onCreatePdf = { context.startActivity(Intent(context, MainActivity::class.java).putExtra("create_pdf_from_images", true)) }
             )
             AdobeTab.SPACES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "PDF Spaces", "Keep related PDFs together. Open a document to start a workspace.", Icons.Default.Dashboard, onOpenWorkspace)
             AdobeTab.FILES -> FilesContent(Modifier.fillMaxSize().padding(inset), documents, query, onOpenPdf, pickPdf, toggleStar, removeRecent)
@@ -392,7 +393,8 @@ private fun CreateContent(
     categories: List<String>,
     query: String,
     onQuery: (String) -> Unit,
-    onAction: () -> Unit
+    onAction: () -> Unit,
+    onCreatePdf: () -> Unit
 ) {
     val actions = listOf(
         Triple("Create PDF", Icons.Default.PictureAsPdf, Color(0xFFFCEBED)),
@@ -421,7 +423,7 @@ private fun CreateContent(
                     actions.chunked(4).forEach { group ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             group.forEach { (label, icon, tint) ->
-                                Column(Modifier.weight(1f).clickable { onAction() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(Modifier.weight(1f).clickable { if (label == "Create PDF") onCreatePdf() else onAction() }, horizontalAlignment = Alignment.CenterHorizontally) {
                                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(tint), contentAlignment = Alignment.Center) {
                                         Icon(icon, null, tint = Color(0xFF8B55B8), modifier = Modifier.size(34.dp))
                                     }
