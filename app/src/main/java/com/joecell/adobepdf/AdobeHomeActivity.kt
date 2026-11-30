@@ -138,6 +138,17 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
         }
     }
     val pickPdfForOcr = { ocrPicker.launch(arrayOf("application/pdf")) }
+    val compressPicker = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val updated = rememberHomeDocument(context, uri, documents.toList())
+            documents.clear()
+            documents.addAll(updated)
+            context.startActivity(Intent(context, MainActivity::class.java).setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra("compress_pdf_on_open", true))
+        }
+    }
+    val pickPdfForCompression = { compressPicker.launch(arrayOf("application/pdf")) }
     val toggleStar: (PdfHomeDocument) -> Unit = { document ->
         val updated = documents.map { if (it.uri == document.uri) it.copy(starred = !it.starred) else it }
         documents.clear(); documents.addAll(updated); persistHomeDocuments(context, updated)
@@ -228,7 +239,11 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
             AdobeTab.SPACES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "PDF Spaces", "Keep related PDFs together. Open a document to start a workspace.", Icons.Default.Dashboard, onOpenWorkspace)
             AdobeTab.FILES -> FilesContent(Modifier.fillMaxSize().padding(inset), documents, query, onOpenPdf, pickPdf, toggleStar, removeRecent)
             AdobeTab.TOOLS -> ToolsContent(Modifier.fillMaxSize().padding(inset)) { toolName ->
-                if (toolName == "OCR PDF") pickPdfForOcr() else onOpenWorkspace()
+                when (toolName) {
+                    "OCR PDF" -> pickPdfForOcr()
+                    "Compress PDF" -> pickPdfForCompression()
+                    else -> onOpenWorkspace()
+                }
             }
         }
     }
