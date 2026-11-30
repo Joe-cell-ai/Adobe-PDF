@@ -445,18 +445,95 @@ private fun SimpleWorkspaceContent(modifier: Modifier, title: String, subtitle: 
 
 @Composable
 private fun ToolsContent(modifier: Modifier, onClick: () -> Unit) {
-    val tools = listOf("Organize pages", "Create PDF", "Edit PDF", "Fill & Sign", "Merge PDFs", "Compress PDF", "Crop PDF", "Remove blank pages", "Unlock PDF", "Remove metadata", "PDF to images", "Images to PDF")
-    LazyColumn(modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("All tools", fontSize = 28.sp, fontWeight = FontWeight.Bold) }
-        items(tools) { tool ->
-            Card(Modifier.fillMaxWidth().clickable { onClick() }, colors = CardDefaults.cardColors(containerColor = AdobeSurface)) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.PictureAsPdf, null, tint = AdobeBlue)
-                    Spacer(Modifier.width(14.dp))
-                    Text(tool, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                    Icon(Icons.Default.ChevronRight, null)
+    var search by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("All") }
+    data class PdfTool(val name: String, val detail: String, val category: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+    val tools = listOf(
+        PdfTool("Edit PDF", "Add text, images, highlights, notes and links", "Edit", Icons.Default.Edit),
+        PdfTool("Fill & Sign", "Complete forms and add signatures", "Edit", Icons.Default.Draw),
+        PdfTool("Add form fields", "Inspect and fill interactive PDF forms", "Edit", Icons.Default.EditNote),
+        PdfTool("Add comments", "Highlight, annotate and review pages", "Edit", Icons.Default.Comment),
+        PdfTool("Organize pages", "Reorder, rotate, duplicate, extract or delete pages", "Organize", Icons.Default.Reorder),
+        PdfTool("Merge PDFs", "Combine multiple PDF documents", "Organize", Icons.Default.MergeType),
+        PdfTool("Split PDF", "Extract selected pages into a new document", "Organize", Icons.Default.ContentCut),
+        PdfTool("Remove blank pages", "Detect and remove empty pages", "Organize", Icons.Default.AutoDelete),
+        PdfTool("Compress PDF", "Reduce the size of image-heavy documents", "Optimize", Icons.Default.Compress),
+        PdfTool("Crop PDF", "Trim page margins", "Optimize", Icons.Default.Crop),
+        PdfTool("OCR PDF", "Create searchable text from scanned pages", "Convert", Icons.Default.DocumentScanner),
+        PdfTool("PDF to images", "Export pages as image files", "Convert", Icons.Default.Image),
+        PdfTool("Images to PDF", "Create a PDF from selected photos", "Convert", Icons.Default.Collections),
+        PdfTool("Protect PDF", "Add password protection", "Security", Icons.Default.Lock),
+        PdfTool("Unlock PDF", "Remove protection with the correct password", "Security", Icons.Default.LockOpen),
+        PdfTool("Redact PDF", "Permanently cover sensitive page content", "Security", Icons.Default.Block),
+        PdfTool("Edit metadata", "Update title, author and document details", "Security", Icons.Default.Info)
+    )
+    val categories = listOf("All", "Edit", "Organize", "Optimize", "Convert", "Security")
+    val filtered = tools.filter {
+        (category == "All" || it.category == category) &&
+            (search.isBlank() || it.name.contains(search, true) || it.detail.contains(search, true))
+    }
+    LazyColumn(
+        modifier.padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp)
+    ) {
+        item { Text("Tools", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = AdobeInk) }
+        item {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Search all PDF tools") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp)
+            )
+        }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                categories.forEach { item ->
+                    FilterChip(selected = category == item, onClick = { category = item }, label = { Text(item) })
                 }
             }
+        }
+        item { Text("${filtered.size} tools", color = AdobeMuted, fontSize = 12.sp) }
+        if (filtered.isEmpty()) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.SearchOff, null, tint = AdobeMuted, modifier = Modifier.size(36.dp))
+                    Text("No matching tools", fontWeight = FontWeight.SemiBold)
+                    Text("Try another search or category.", color = AdobeMuted, fontSize = 12.sp)
+                }
+            }
+        } else {
+            items(filtered) { tool ->
+                Card(
+                    Modifier.fillMaxWidth().clickable { onClick() },
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFEAF2FF)),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(tool.icon, null, tint = AdobeBlue) }
+                        Spacer(Modifier.width(13.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(tool.name, fontWeight = FontWeight.SemiBold, color = AdobeInk)
+                            Text(tool.detail, color = AdobeMuted, fontSize = 12.sp, lineHeight = 16.sp)
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = AdobeMuted)
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                "Choose a PDF first to use document tools. Processing stays on your device.",
+                color = AdobeMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
     }
 }
