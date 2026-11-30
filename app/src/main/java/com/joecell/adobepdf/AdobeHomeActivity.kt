@@ -36,6 +36,29 @@ private val AdobeMuted = Color(0xFF6B6B6B)
 private val AdobeSurface = Color(0xFFF7F7F7)
 
 private data class PdfHomeDocument(val uri: Uri, val name: String, val starred: Boolean)
+private data class PdfSpace(val id: String, val name: String, val documents: List<PdfHomeDocument>)
+private fun loadPdfSpaces(context: Context): List<PdfSpace> {
+    val prefs = homePreferences(context)
+    return prefs.getString("space_ids", "").orEmpty().lineSequence().filter { it.isNotBlank() }.mapNotNull { id ->
+        val name = prefs.getString("space_name_$id", null) ?: return@mapNotNull null
+        val docs = prefs.getString("space_docs_$id", "").orEmpty().lineSequence().filter { it.isNotBlank() }.mapNotNull { raw ->
+            runCatching {
+                val uri = Uri.parse(raw)
+                PdfHomeDocument(uri, queryPdfDisplayName(context, uri), false)
+            }.getOrNull()
+        }.toList()
+        PdfSpace(id, name, docs)
+    }.toList()
+}
+private fun persistPdfSpaces(context: Context, spaces: List<PdfSpace>) {
+    val prefs = homePreferences(context)
+    val editor = prefs.edit().putString("space_ids", spaces.joinToString("\n") { it.id })
+    spaces.forEach { space ->
+        editor.putString("space_name_${space.id}", space.name)
+        editor.putString("space_docs_${space.id}", space.documents.map { it.uri.toString() }.distinct().joinToString("\n"))
+    }
+    editor.apply()
+}
 private fun homePreferences(context: Context) = context.getSharedPreferences("acrobat_home_documents", Context.MODE_PRIVATE)
 private fun queryPdfDisplayName(context: Context, uri: Uri): String {
     return runCatching {
@@ -97,6 +120,37 @@ private enum class AdobeTab(val label: String) { HOME("Home"), CREATE("Create"),
 private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val documents = remember { mutableStateListOf<PdfHomeDocument>().apply { addAll(loadHomeDocuments(context)) } }
+    val spaces = remember { mutableStateListOf<PdfSpace>().apply { addAll(loadPdfSpaces(context)) } }
+    var pendingSpaceId by remember { mutableStateOf("") }
+    val spacePdfPicker = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && pendingSpaceId.isNotBlank()) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val updated = spaces.map { space ->
+                if (space.id == pendingSpaceId && space.documents.none { it.uri == uri }) {
+                    space.copy(documents = space.documents + PdfHomeDocument(uri, queryPdfDisplayName(context, uri), false))
+                } else space
+            }
+            spaces.clear(); spaces.addAll(updated); persistPdfSpaces(context, updated)
+        }
+        pendingSpaceId = ""
+    }
+    val createSpace: (String) -> Unit = { name ->
+        val cleanName = name.trim()
+        if (cleanName.isNotEmpty()) {
+            val updated = spaces + PdfSpace(java.util.UUID.randomUUID().toString(), cleanName, emptyList())
+            spaces.clear(); spaces.addAll(updated); persistPdfSpaces(context, updated)
+        }
+    }
+    val addDocumentToSpace: (String) -> Unit = { id ->
+        pendingSpaceId = id
+        spacePdfPicker.launch(arrayOf("application/pdf"))
+    }
+    val removeSpaceDocument: (String, PdfHomeDocument) -> Unit = { id, document ->
+        val updated = spaces.map { space ->
+            if (space.id == id) space.copy(documents = space.documents.filterNot { it.uri == document.uri }) else space
+        }
+        spaces.clear(); spaces.addAll(updated); persistPdfSpaces(context, updated)
+    }
     val pdfPicker = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -252,7 +306,9 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                 onAction = onOpenWorkspace,
                 onCreatePdf = { context.startActivity(Intent(context, MainActivity::class.java).putExtra("create_pdf_from_images", true)) }
             )
-            AdobeTab.SPACES -> SimpleWorkspaceContent(Modifier.fillMaxSize().padding(inset), "PDF Spaces", "Keep related PDFs together. Open a document to start a workspace.", Icons.Default.Dashboard, onOpenWorkspace)
+            AdobeTab.SPACES -> PdfSpacesContent(
+                Modifier.fillMaxSize().padding(inset), spaces, createSpace, addDocumentToSpace, removeSpaceDocument, onOpenPdf
+            )
             AdobeTab.FILES -> FilesContent(Modifier.fillMaxSize().padding(inset), documents, query, onOpenPdf, pickPdf, toggleStar, removeRecent)
             AdobeTab.TOOLS -> ToolsContent(Modifier.fillMaxSize().padding(inset)) { toolName ->
                 when (toolName) {
@@ -562,6 +618,113 @@ private fun TemplatePreview(title: String, type: String, tint: Color, onClick: (
         }
         Text(type, color = AdobeMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
     }
+}
+
+@Composable
+private fun PdfSpacesContent(
+    modifier: Modifier,
+    spaces: List<PdfSpace>,
+    onCreateSpace: (String) -> Unit,
+    onAddDocument: (String) -> Unit,
+    onRemoveDocument: (String, PdfHomeDocument) -> Unit,
+    onOpenDocument: (Uri) -> Unit
+) {
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var newSpaceName by remember { mutableStateOf("") }
+    var expandedSpace by remember { mutableStateOf<String?>(null) }
+    LazyColumn(
+        modifier.padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 30.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("PDF Spaces", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = AdobeInk)
+                    Text("Organize related documents in one place", color = AdobeMuted, fontSize = 13.sp)
+                }
+                Button(onClick = { newSpaceName = ""; showCreateDialog = true }) {
+                    Icon(Icons.Default.Add, null)
+                    Spacer(Modifier.width(5.dp))
+                    Text("New space")
+                }
+            }
+        }
+        if (spaces.isEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = AdobeSurface), shape = RoundedCornerShape(18.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Default.Dashboard, null, tint = AdobeBlue, modifier = Modifier.size(52.dp))
+                        Text("Your spaces start here", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                        Text("Create a space for a project, client, class or any group of PDFs. Add documents and reopen them whenever you need.", color = AdobeMuted, textAlign = TextAlign.Center)
+                        Button(onClick = { newSpaceName = ""; showCreateDialog = true }) { Text("Create your first space") }
+                    }
+                }
+            }
+        } else {
+            items(spaces, key = { it.id }) { space ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFEAF2FF)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Folder, null, tint = AdobeBlue)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(space.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = AdobeInk)
+                                Text("${space.documents.size} PDF${if (space.documents.size == 1) "" else "s"}", color = AdobeMuted, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = { expandedSpace = if (expandedSpace == space.id) null else space.id }) {
+                                Icon(if (expandedSpace == space.id) Icons.Default.ExpandLess else Icons.Default.ExpandMore, "Show documents")
+                            }
+                            IconButton(onClick = { onAddDocument(space.id) }) { Icon(Icons.Default.Add, "Add PDF", tint = AdobeBlue) }
+                        }
+                        if (expandedSpace == space.id) {
+                            HorizontalDivider(color = Color(0xFFEAEAEA))
+                            if (space.documents.isEmpty()) {
+                                Text("No PDFs in this space yet. Use + to add a document.", color = AdobeMuted, fontSize = 13.sp)
+                            } else {
+                                space.documents.forEach { document ->
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.PictureAsPdf, null, tint = Color(0xFFDA3B3B))
+                                        Spacer(Modifier.width(9.dp))
+                                        Text(document.name, Modifier.weight(1f).clickable { onOpenDocument(document.uri) }, maxLines = 1, color = AdobeInk)
+                                        IconButton(onClick = { onRemoveDocument(space.id, document) }) {
+                                            Icon(Icons.Default.Close, "Remove from space", tint = AdobeMuted)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (showCreateDialog) AlertDialog(
+        onDismissRequest = { showCreateDialog = false },
+        title = { Text("Create a PDF Space") },
+        text = {
+            OutlinedTextField(
+                value = newSpaceName,
+                onValueChange = { newSpaceName = it },
+                label = { Text("Space name") },
+                placeholder = { Text("e.g. Project proposal") },
+                singleLine = true
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = newSpaceName.isNotBlank(), onClick = {
+                onCreateSpace(newSpaceName)
+                showCreateDialog = false
+            }) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") } }
+    )
 }
 
 @Composable
