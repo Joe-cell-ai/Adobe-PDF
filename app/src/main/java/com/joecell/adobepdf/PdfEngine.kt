@@ -56,6 +56,69 @@ class PdfEngine(private val context: Context) {
         } finally { document.close() }
     }
 
+    /** Create a new text-based PDF document locally, with automatic page flow. */
+    fun createPdfFromText(title: String, body: String): File {
+        require(body.isNotBlank()) { "Enter some text before creating the PDF." }
+        val document = PDDocument()
+        try {
+            val pageWidth = PDRectangle.LETTER.width
+            val pageHeight = PDRectangle.LETTER.height
+            val margin = 54f
+            val fontSize = 11f
+            val lineHeight = 16f
+            val maxChars = 88
+            val lines = mutableListOf<String>()
+            body.replace("\r\n", "\n").split("\n").forEach { paragraph ->
+                if (paragraph.isBlank()) {
+                    lines += ""
+                } else {
+                    var current = ""
+                    paragraph.trim().split(Regex("\\s+")).forEach { word ->
+                        val candidate = if (current.isEmpty()) word else "$current $word"
+                        if (candidate.length > maxChars && current.isNotEmpty()) {
+                            lines += current
+                            current = word
+                        } else current = candidate
+                    }
+                    if (current.isNotEmpty()) lines += current
+                }
+            }
+            val safeTitle = title.trim().ifBlank { "Untitled document" }.take(100)
+            var page: PDPage? = null
+            var stream: PDPageContentStream? = null
+            var y = 0f
+            fun startPage(first: Boolean) {
+                stream?.close()
+                page = PDPage(PDRectangle.LETTER).also { document.addPage(it) }
+                stream = PDPageContentStream(document, page)
+                y = pageHeight - margin
+                if (first) {
+                    stream!!.beginText()
+                    stream!!.setFont(PDType1Font.HELVETICA_BOLD, 20f)
+                    stream!!.newLineAtOffset(margin, y)
+                    stream!!.showText(safeTitle)
+                    stream!!.endText()
+                    y -= 38f
+                }
+            }
+            startPage(true)
+            lines.forEach { line ->
+                if (y < margin + lineHeight) startPage(false)
+                stream!!.beginText()
+                stream!!.setFont(PDType1Font.HELVETICA, fontSize)
+                stream!!.newLineAtOffset(margin, y)
+                stream!!.showText(line.map { if (it.code in 32..255) it else '?' }.joinToString("").take(140))
+                stream!!.endText()
+                y -= lineHeight
+            }
+            stream?.close()
+            document.documentInformation.title = safeTitle
+            val output = File(context.cacheDir, "created_text_${System.currentTimeMillis()}.pdf")
+            document.save(output)
+            return output
+        } finally { document.close() }
+    }
+
     fun merge(uris: List<Uri>): File {
         require(uris.size >= 2) { "Choose at least two PDF files to merge." }
         val merger = PDFMergerUtility()
