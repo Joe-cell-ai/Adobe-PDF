@@ -482,6 +482,7 @@ private fun PdfHome() {
                             TextButton(onClick = { zoom = 1f; pan = androidx.compose.ui.geometry.Offset.Zero }) { Text("Fit", color = Accent, fontWeight = FontWeight.SemiBold) }
                         }
                     }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
                         userScrollEnabled = zoom <= 1.001f,
                         modifier = Modifier.weight(1f).fillMaxWidth()
@@ -518,6 +519,13 @@ private fun PdfHome() {
                                 Text("Page ${index + 1}", color = Color(0xFF888888), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                             }
                         }
+                    }
+                    FloatingActionButton(
+                        onClick = { showAiAssistant = true },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp),
+                        containerColor = Color(0xFFD52A80),
+                        contentColor = Color.White
+                    ) { Icon(Icons.Default.AutoAwesome, contentDescription = "AI Assistant") }
                     }
                     if (busy || output != null || message != "Your documents stay on this device during processing.") {
                         Surface(color = Color.White) {
@@ -646,6 +654,40 @@ private fun PdfHome() {
             }
         }
     }
+    if (showAiAssistant) AlertDialog(
+        onDismissRequest = { showAiAssistant = false },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.AutoAwesome, null, tint = Color(0xFFD52A80))
+                Text("AI Assistant")
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Work with this PDF using an AI assistant.", color = Ink)
+                listOf("Summarize this document", "Explain the key points", "Find important dates and names").forEach { prompt ->
+                    OutlinedButton(onClick = { documentSearchQuery = prompt }, modifier = Modifier.fillMaxWidth()) {
+                        Text(prompt, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                Text("AI answers are not enabled yet. A connected AI service is required before the assistant can read and answer questions about your document.", color = Color(0xFF777777), fontSize = 12.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { showAiAssistant = false }) { Text("Close") } }
+    )
+
+    if (showDocumentSearch) AlertDialog(
+        onDismissRequest = { showDocumentSearch = false },
+        title = { Text("Search in PDF") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = documentSearchQuery, onValueChange = { documentSearchQuery = it }, label = { Text("Find in document") }, singleLine = true)
+                Text("Text search requires a searchable PDF. OCR can make scanned pages searchable.", color = Color.Gray, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { showDocumentSearch = false }) { Text("Close") } }
+    )
+
     if (showHistoryDialog) AlertDialog(
         onDismissRequest = { showHistoryDialog = false },
         title = { Text("Editing history") },
