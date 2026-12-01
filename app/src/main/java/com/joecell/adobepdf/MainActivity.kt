@@ -162,6 +162,8 @@ private fun PdfHome() {
     var documentSearchQuery by remember { mutableStateOf("") }
     var activeBottomTool by remember { mutableStateOf("Edit PDF") }
     var showMoreTools by remember { mutableStateOf(false) }
+    var soundMuted by remember { mutableStateOf(true) }
+    var showLiquidModeInfo by remember { mutableStateOf(false) }
 
     val pageOrder = remember { mutableStateListOf<Int>() }
     val selectedPages = remember { mutableStateListOf<Int>() }
@@ -352,9 +354,20 @@ private fun PdfHome() {
                 },
                 actions = {
                     if (screen == PdfScreen.VIEWER && activeUri != null) {
+                        IconButton(onClick = { soundMuted = !soundMuted }) { Icon(if (soundMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, "Toggle read aloud", tint = Ink) }
                         IconButton(onClick = { showAiAssistant = true }) { Icon(Icons.Default.AutoAwesome, "AI Assistant", tint = Color(0xFFE13B75)) }
+                        IconButton(onClick = { showLiquidModeInfo = true }) { Icon(Icons.Default.WaterDrop, "Liquid Mode", tint = Ink) }
                         IconButton(onClick = { showDocumentSearch = true }) { Icon(Icons.Default.Search, "Search in PDF", tint = Ink) }
-                        IconButton(onClick = { showHistoryDialog = true }) { Icon(Icons.Default.History, "History", tint = Ink) }
+                        IconButton(onClick = {
+                            runCatching {
+                                val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                    type = "application/pdf"
+                                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(android.content.Intent.createChooser(shareIntent, "Share PDF"))
+                            }.onFailure { message = it.message ?: "Unable to share this PDF." }
+                        }) { Icon(Icons.Default.Share, "Share PDF", tint = Ink) }
                         Box {
                             IconButton(onClick = { documentMenuExpanded = true }) { Icon(Icons.Default.MoreVert, "More", tint = Ink) }
                             DropdownMenu(expanded = documentMenuExpanded, onDismissRequest = { documentMenuExpanded = false }) {
@@ -542,7 +555,7 @@ private fun PdfHome() {
                     Surface(color = Color.White, shadowElevation = 10.dp) {
                         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 2.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                            AcrobatBottomTool("Edit PDF", Icons.Default.Edit, activeBottomTool == "Edit PDF") { activeBottomTool = "Edit PDF"; showTextDialog = true }
+                            AcrobatBottomTool("Edit PDF", Icons.Default.Edit, activeBottomTool == "Edit PDF") { activeBottomTool = "Edit PDF"; showMoreTools = true }
                             AcrobatBottomTool("Comment", Icons.Default.Comment, activeBottomTool == "Comment") { activeBottomTool = "Comment"; showNoteDialog = true }
                             AcrobatBottomTool("Highlight", Icons.Default.Highlight, activeBottomTool == "Highlight") { activeBottomTool = "Highlight"; showHighlightDialog = true }
                             AcrobatBottomTool("Draw", Icons.Default.Draw, activeBottomTool == "Draw") { activeBottomTool = "Draw"; signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
@@ -674,6 +687,13 @@ private fun PdfHome() {
             }
         },
         confirmButton = { TextButton(onClick = { showAiAssistant = false }) { Text("Close") } }
+    )
+
+    if (showLiquidModeInfo) AlertDialog(
+        onDismissRequest = { showLiquidModeInfo = false },
+        title = { Text("Liquid Mode") },
+        text = { Text("Liquid Mode reflows PDF text for easier reading. This feature is not implemented in this app yet.") },
+        confirmButton = { TextButton(onClick = { showLiquidModeInfo = false }) { Text("Close") } }
     )
 
     if (showDocumentSearch) AlertDialog(
