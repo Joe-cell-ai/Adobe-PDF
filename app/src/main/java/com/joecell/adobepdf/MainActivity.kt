@@ -360,12 +360,17 @@ private fun PdfHome() {
                         IconButton(onClick = { showDocumentSearch = true }) { Icon(Icons.Default.Search, "Search in PDF", tint = Ink) }
                         IconButton(onClick = {
                             runCatching {
-                                val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                    type = "application/pdf"
-                                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                val documentUri = activeUri
+                                if (documentUri == null) {
+                                    message = "Open a PDF before sharing."
+                                } else {
+                                    val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "application/pdf"
+                                        putExtra(android.content.Intent.EXTRA_STREAM, documentUri)
+                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Share PDF"))
                                 }
-                                context.startActivity(android.content.Intent.createChooser(shareIntent, "Share PDF"))
                             }.onFailure { message = it.message ?: "Unable to share this PDF." }
                         }) { Icon(Icons.Default.Share, "Share PDF", tint = Ink) }
                         Box {
@@ -498,7 +503,7 @@ private fun PdfHome() {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
                         userScrollEnabled = zoom <= 1.001f,
-                        modifier = Modifier.weight(1f).fillMaxWidth()
+                        modifier = Modifier.fillMaxSize()
                             .pointerInput(Unit) {
                                 detectTransformGestures { centroid, panChange, zoomChange, _ ->
                                     val previousZoom = zoom
