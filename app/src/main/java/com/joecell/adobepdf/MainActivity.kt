@@ -661,8 +661,8 @@ private fun PdfHome() {
                                 shape = RoundedCornerShape(24.dp),
                                 tonalElevation = 5.dp
                             ) {
-                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.width(190.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp), horizontalAlignment = Alignment.Start) {
                                 TextButton(onClick = {
                                     clipboardManager.setText(AnnotatedString(selectedPdfText))
                                     message = "Selected PDF text copied."
