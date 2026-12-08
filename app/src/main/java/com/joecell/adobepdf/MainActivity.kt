@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val nightMode = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.statusBarColor = if (nightMode) android.graphics.Color.BLACK else android.graphics.Color.WHITE
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (nightMode) 0 else android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         setContent {
@@ -624,6 +624,7 @@ private fun PdfHome() {
                             PdfPagePreview(
                                 uri, index, 2400, Modifier.fillMaxWidth(),
                                 selectionMode = textSelectionMode,
+                                longPressSelection = true,
                                 engine = engine,
                                 onTextSelection = { page, start, end, text ->
                                     selectedPdfTextPage = page
@@ -1733,6 +1734,7 @@ private fun PositionPicker(x: Float, y: Float, onPositionChange: (Float, Float) 
 private fun PdfPagePreview(
     uri: Uri, pageIndex: Int, maxDimension: Int, modifier: Modifier = Modifier,
     selectionMode: Boolean = false,
+    longPressSelection: Boolean = false,
     engine: PdfEngine? = null,
     onTextSelection: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
     onSelectionError: (String) -> Unit = {}
@@ -1742,11 +1744,11 @@ private fun PdfPagePreview(
     var anchorGlyph by remember(uri, pageIndex) { mutableStateOf<PdfTextGlyph?>(null) }
     var focusGlyph by remember(uri, pageIndex) { mutableStateOf<PdfTextGlyph?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(uri, pageIndex, selectionMode, engine) {
-        if (selectionMode && engine != null) {
+    LaunchedEffect(uri, pageIndex, selectionMode, longPressSelection, engine) {
+        if ((selectionMode || longPressSelection) && engine != null) {
             runCatching { withContext(Dispatchers.IO) { engine.getPageTextLayout(uri, pageIndex) } }
                 .onSuccess { textLayout = it }
-                .onFailure { textLayout = null; onSelectionError(it.message ?: "This page has no selectable text. Run OCR first.") }
+                .onFailure { textLayout = null; if (selectionMode) onSelectionError(it.message ?: "This page has no selectable text. Run OCR first.") }
         } else { textLayout = null; anchorGlyph = null; focusGlyph = null }
     }
     LaunchedEffect(uri, pageIndex, maxDimension) {
@@ -1791,9 +1793,43 @@ private fun PdfPagePreview(
                     contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
                 )
                 val layout = textLayout
-                if (selectionMode && layout != null) {
+                if ((selectionMode || longPressSelection) && layout != null) {
                     androidx.compose.foundation.Canvas(
-                        Modifier.fillMaxSize().pointerInput(layout, pageIndex) {
+                        Modifier.fillMaxSize()
+                            .pointerInput(layout, pageIndex, longPressSelection) {
+                                if (longPressSelection) {
+                                    detectTapGestures(onLongPress = { point ->
+                                        val x = point.x / size.width * layout.pageWidth
+                                        val y = point.y / size.height * layout.pageHeight
+                                        val glyph = layout.glyphs.minByOrNull { candidate ->
+                                            val dx = when {
+                                                x < candidate.x -> candidate.x - x
+                                                x > candidate.x + candidate.width -> x - (candidate.x + candidate.width)
+                                                else -> 0f
+                                            }
+                                            val dy = when {
+                                                y < candidate.top -> candidate.top - y
+                                                y > candidate.top + candidate.height -> y - (candidate.top + candidate.height)
+                                                else -> 0f
+                                            }
+                                            dx * dx + dy * dy
+                                        } ?: return@detectTapGestures
+                                        val text = layout.text
+                                        val pivot = glyph.start.coerceIn(0, text.length)
+                                        var start = pivot
+                                        var end = glyph.end.coerceIn(pivot, text.length)
+                                        while (start > 0 && !text[start - 1].isWhitespace()) start--
+                                        while (end < text.length && !text[end].isWhitespace()) end++
+                                        while (start < end && text[start].isWhitespace()) start++
+                                        if (end > start) {
+                                            anchorGlyph = glyph
+                                            focusGlyph = glyph
+                                            onTextSelection(pageIndex, start, end, text.substring(start, end))
+                                        }
+                                    })
+                                }
+                            }
+                            .pointerInput(layout, pageIndex) {
                             fun nearestGlyph(point: androidx.compose.ui.geometry.Offset): PdfTextGlyph? {
                                 val x = point.x / size.width * layout.pageWidth
                                 val y = point.y / size.height * layout.pageHeight
