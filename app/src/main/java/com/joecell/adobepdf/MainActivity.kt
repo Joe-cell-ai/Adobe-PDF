@@ -390,8 +390,10 @@ private fun PdfHome() {
                     }
 
                     override fun onGetContentRect(mode: ActionMode, view: android.view.View, outRect: Rect) {
-                        val x = selectionMenuOffset.x
-                        val y = selectionMenuOffset.y
+                        val hostLocation = IntArray(2)
+                        view.getLocationInWindow(hostLocation)
+                        val x = selectionMenuOffset.x - hostLocation[0]
+                        val y = selectionMenuOffset.y - hostLocation[1]
                         outRect.set(x, y, x + 1, y + 1)
                     }
                 }
