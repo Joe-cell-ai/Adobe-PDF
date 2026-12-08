@@ -681,6 +681,84 @@ class PdfEngine(private val context: Context) {
     }
 
     /**
+     * Replace an existing visible signature region with newly drawn strokes.
+     * This rasterizes the PDF so the old flattened signature pixels are removed.
+     * Output pages are images; selectable text, vectors, links and form fields are lost.
+     */
+    fun replaceSignatureRegion(
+        uri: Uri, pageIndex: Int, left: Float, top: Float, width: Float, height: Float,
+        strokes: List<List<Pair<Float, Float>>>
+    ): File {
+        PdfEditorValidation.requireSignatureStrokes(strokes)
+        PdfEditorValidation.requireNormalizedRectangle(left, top, width, height)
+        val source = openDocument(uri)
+        val descriptor = openPdfFileDescriptor(uri)
+            ?: run { source.close(); error("Cannot open PDF for signature replacement.") }
+        val result = PDDocument()
+        try {
+            require(pageIndex in 0 until source.numberOfPages) { "Page not found." }
+            android.graphics.pdf.PdfRenderer(descriptor).use { renderer ->
+                require(renderer.pageCount == source.numberOfPages) { "PDF page count changed while opening." }
+                for (index in 0 until renderer.pageCount) {
+                    renderer.openPage(index).use { rendered ->
+                        val scale = minOf(1.5f, 1800f / maxOf(rendered.width, rendered.height))
+                        val bitmap = Bitmap.createBitmap(
+                            (rendered.width * scale).toInt().coerceAtLeast(1),
+                            (rendered.height * scale).toInt().coerceAtLeast(1),
+                            Bitmap.Config.ARGB_8888
+                        )
+                        try {
+                            bitmap.eraseColor(android.graphics.Color.WHITE)
+                            rendered.render(bitmap, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                            if (index == pageIndex) {
+                                val canvas = android.graphics.Canvas(bitmap)
+                                val x = left * bitmap.width
+                                val y = top * bitmap.height
+                                val targetWidth = width * bitmap.width
+                                val targetHeight = height * bitmap.height
+                                val cover = android.graphics.Paint().apply { color = android.graphics.Color.WHITE }
+                                canvas.drawRect(x, y, x + targetWidth, y + targetHeight, cover)
+                                val pen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                    color = android.graphics.Color.rgb(25, 45, 85)
+                                    style = android.graphics.Paint.Style.STROKE
+                                    strokeWidth = (targetHeight * 0.035f).coerceIn(1f, 8f)
+                                    strokeCap = android.graphics.Paint.Cap.ROUND
+                                    strokeJoin = android.graphics.Paint.Join.ROUND
+                                }
+                                strokes.filter { it.size >= 2 }.forEach { stroke ->
+                                    val path = android.graphics.Path()
+                                    path.moveTo(x + stroke.first().first * targetWidth, y + stroke.first().second * targetHeight)
+                                    stroke.drop(1).forEach { point ->
+                                        path.lineTo(x + point.first * targetWidth, y + point.second * targetHeight)
+                                    }
+                                    canvas.drawPath(path, pen)
+                                }
+                            }
+                            val bytes = ByteArrayOutputStream().use { out ->
+                                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                                out.toByteArray()
+                            }
+                            val sourcePage = source.getPage(index)
+                            val sourceBox = sourcePage.mediaBox
+                            val pageWidth = if (sourcePage.rotation % 180 != 0) sourceBox.height else sourceBox.width
+                            val pageHeight = if (sourcePage.rotation % 180 != 0) sourceBox.width else sourceBox.height
+                            val page = PDPage(PDRectangle(pageWidth, pageHeight))
+                            result.addPage(page)
+                            val pageImage = PDImageXObject.createFromByteArray(result, bytes, "signature_replaced_page_${index + 1}")
+                            PDPageContentStream(result, page).use { it.drawImage(pageImage, 0f, 0f, pageWidth, pageHeight) }
+                        } finally { bitmap.recycle() }
+                    }
+                }
+            }
+            return saveEdited(result, "signature_replaced")
+        } finally {
+            result.close()
+            source.close()
+            descriptor.close()
+        }
+    }
+
+    /**
      * Permanently redact a normalized rectangle by rasterizing every page and painting
      * the target pixels black before rebuilding the PDF. This removes selectable text,
      * vector objects, links, annotations and form fields from the output by design.
