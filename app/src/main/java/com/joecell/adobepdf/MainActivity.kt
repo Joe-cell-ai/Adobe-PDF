@@ -114,6 +114,7 @@ private fun PdfHome() {
     var imageX by remember { mutableStateOf("29") }
     var imageY by remember { mutableStateOf("30") }
     var imageWidth by remember { mutableStateOf("42") }
+    var imageHeight by remember { mutableStateOf("35") }
     var showImagePlacementDialog by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var noteText by remember { mutableStateOf("") }
@@ -354,7 +355,8 @@ private fun PdfHome() {
         if (imageUri != null && documentUri != null) runOperation("Inserting image") {
             engine.insertImage(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
                 (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
-                (imageWidth.toFloatOrNull() ?: 42f) / 100f)
+                (imageWidth.toFloatOrNull() ?: 42f) / 100f,
+                (imageHeight.toFloatOrNull() ?: 35f) / 100f)
         }
     }
 
@@ -1005,8 +1007,11 @@ private fun PdfHome() {
                 OutlinedTextField(value = imageX, onValueChange = { imageX = it }, label = { Text("Left %") }, modifier = Modifier.weight(1f))
                 OutlinedTextField(value = imageY, onValueChange = { imageY = it }, label = { Text("Top %") }, modifier = Modifier.weight(1f))
             }
-            OutlinedTextField(value = imageWidth, onValueChange = { imageWidth = it }, label = { Text("Image width %") }, singleLine = true)
-            Text("Choose the image next. Its aspect ratio is preserved; placement and size are measured from the page.", color = Color.Gray, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = imageWidth, onValueChange = { imageWidth = it }, label = { Text("Max width %") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = imageHeight, onValueChange = { imageHeight = it }, label = { Text("Max height %") }, modifier = Modifier.weight(1f), singleLine = true)
+            }
+            Text("The image keeps its original proportions and fits inside both size limits. Move it with the position picker.", color = Color.Gray, fontSize = 12.sp)
         } },
         confirmButton = { TextButton(onClick = { showImagePlacementDialog = false; pickImage.launch("image/*") }) { Text("Choose image") } },
         dismissButton = { TextButton(onClick = { showImagePlacementDialog = false }) { Text("Cancel") } }
