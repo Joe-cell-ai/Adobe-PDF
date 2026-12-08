@@ -1501,6 +1501,19 @@ private fun PdfHome() {
         title = { Text("Replace embedded image") },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = imagePage, onValueChange = { imagePage = it }, label = { Text("Page number") },
+                        modifier = Modifier.weight(1f), singleLine = true)
+                    TextButton(onClick = {
+                        val targetPage = (imagePage.toIntOrNull() ?: 0) - 1
+                        val docUri = activeUri
+                        if (docUri != null && targetPage in 0 until pageCount) scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { engine.listEmbeddedImages(docUri, targetPage) } }
+                                .onSuccess { embeddedImageItems = it }
+                                .onFailure { message = it.message ?: "Could not inspect page images." }
+                        } else message = "Enter a page number between 1 and $pageCount."
+                    }) { Text("Load") }
+                }
                 Text("Choose an image object already used on page ${imagePage.toIntOrNull() ?: 1}. Replacement preserves its existing PDF placement and size.", color = Color.Gray, fontSize = 12.sp)
                 embeddedImageItems.forEach { item ->
                     OutlinedButton(onClick = {
