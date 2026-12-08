@@ -359,6 +359,27 @@ class PdfEngine(private val context: Context) {
         } finally { document.close() }
     }
 
+    /** Extract an embedded page image as a standalone PNG without changing the PDF. */
+    fun extractEmbeddedImage(uri: Uri, pageIndex: Int, resourceName: String): File {
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val resources = document.getPage(pageIndex).resources ?: error("This page has no image resources.")
+            val image = resources.getXObject(COSName.getPDFName(resourceName)) as? PDImageXObject
+                ?: error("The selected image is not available.")
+            val bitmap = image.image.copy(Bitmap.Config.ARGB_8888, false)
+                ?: error("Could not decode the embedded image.")
+            val output = File(context.cacheDir, "extracted_${resourceName}_${System.nanoTime()}.png")
+            try {
+                FileOutputStream(output).use { stream ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "Could not encode the extracted image." }
+                }
+            } finally { bitmap.recycle() }
+            require(output.isFile && output.length() > 0L) { "The extracted image is empty." }
+            return output
+        } finally { document.close() }
+    }
+
     /** Move or resize a simple axis-aligned image XObject by updating its original cm matrix. */
     fun transformEmbeddedImage(
         uri: Uri, pageIndex: Int, resourceName: String, occurrence: Int,
