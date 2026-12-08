@@ -489,17 +489,8 @@ private fun PdfHome() {
                 else Column(Modifier.fillMaxSize().padding(padding).background(Color(0xFFF1F1F1))) {
                     var zoom by remember(uri) { mutableFloatStateOf(1f) }
                     var pan by remember(uri) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                    Surface(color = Color.White) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("$pageCount pages", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text("Viewing at ${(zoom * 100).toInt()}%", color = Color(0xFF777777), fontSize = 11.sp)
-                            }
-                            IconButton(onClick = { zoom = (zoom / 1.25f).coerceAtLeast(0.5f); if (zoom <= 1.001f) pan = androidx.compose.ui.geometry.Offset.Zero }, enabled = zoom > 0.5f) { Icon(Icons.Default.Remove, "Zoom out", tint = Ink) }
-                            IconButton(onClick = { zoom = (zoom * 1.25f).coerceAtMost(5f) }) { Icon(Icons.Default.Add, "Zoom in", tint = Ink) }
-                            TextButton(onClick = { zoom = 1f; pan = androidx.compose.ui.geometry.Offset.Zero }) { Text("Fit", color = Accent, fontWeight = FontWeight.SemiBold) }
-                        }
-                    }
+                    // Match Acrobat's edge-to-edge, fit-width reading canvas.
+                    // Zoom is gesture-only: pinch with two fingers or double-tap.
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
                         userScrollEnabled = zoom <= 1.001f,
@@ -528,12 +519,12 @@ private fun PdfHome() {
                                 })
                             }
                             .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y },
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
                         itemsIndexed((0 until pageCount).toList()) { index, _ ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                PdfPagePreview(uri, index, 1600, Modifier.fillMaxWidth())
+                                PdfPagePreview(uri, index, 2400, Modifier.fillMaxWidth())
                                 Text("Page ${index + 1}", color = Color(0xFF888888), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                             }
                         }
@@ -1168,7 +1159,7 @@ private fun PdfPagePreview(uri: Uri, pageIndex: Int, maxDimension: Int, modifier
         if (image == null) {
             Box(Modifier.fillMaxWidth().height(150.dp).background(Color.White), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
         } else {
-            Image(image.asImageBitmap(), contentDescription = "PDF page ${pageIndex + 1}", modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)))
+            Image(image.asImageBitmap(), contentDescription = "PDF page ${pageIndex + 1}", modifier = Modifier.fillMaxWidth())
         }
     }
 }
