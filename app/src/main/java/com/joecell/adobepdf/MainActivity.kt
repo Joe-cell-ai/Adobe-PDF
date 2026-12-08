@@ -50,12 +50,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val nightMode = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        window.statusBarColor = if (nightMode) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (nightMode) 0 else android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         setContent {
             MaterialTheme(
-                colorScheme = lightColorScheme(primary = Accent, background = Canvas),
+                colorScheme = if (nightMode) darkColorScheme(primary = Accent) else lightColorScheme(primary = Accent, background = Canvas),
                 shapes = Shapes(
                     small = RoundedCornerShape(10.dp),
                     medium = RoundedCornerShape(16.dp),
