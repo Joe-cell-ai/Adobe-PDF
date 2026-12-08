@@ -347,12 +347,11 @@ class PdfEngine(private val context: Context) {
             val parser = PDFStreamParser(document.getPage(pageIndex))
             parser.parse()
             val counts = mutableMapOf<String, Int>()
-            parser.tokens.mapNotNull { token ->
-                val operator = token as? Operator ?: return@mapNotNull null
-                if (operator.name != "Do") return@mapNotNull null
-                val index = parser.tokens.indexOf(token)
-                val resourceName = (parser.tokens.getOrNull(index - 1) as? COSName)?.name ?: return@mapNotNull null
-                val image = images[resourceName] ?: return@mapNotNull null
+            parser.tokens.mapIndexedNotNull { index, token ->
+                val operator = token as? Operator ?: return@mapIndexedNotNull null
+                if (operator.name != "Do") return@mapIndexedNotNull null
+                val resourceName = (parser.tokens.getOrNull(index - 1) as? COSName)?.name ?: return@mapIndexedNotNull null
+                val image = images[resourceName] ?: return@mapIndexedNotNull null
                 val occurrence = counts.getOrDefault(resourceName, 0)
                 counts[resourceName] = occurrence + 1
                 PdfEmbeddedImageInfo(resourceName, image.width, image.height, occurrence)
