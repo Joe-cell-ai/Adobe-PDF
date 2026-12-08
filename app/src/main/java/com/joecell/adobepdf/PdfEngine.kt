@@ -13,6 +13,8 @@ import com.google.android.gms.tasks.Tasks
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSString
+import com.tom_roush.pdfbox.cos.COSFloat
+import com.tom_roush.pdfbox.cos.COSNumber
 import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -48,7 +50,7 @@ data class PdfFormFieldInfo(val name: String, val type: String, val value: Strin
 data class PdfFormCapabilities(val hasAcroForm: Boolean, val hasXfaPacket: Boolean, val fields: List<PdfFormFieldInfo>)
 data class PdfAnnotationInfo(val index: Int, val subtype: String, val contents: String, val x: Float, val y: Float, val width: Float, val height: Float, val readOnly: Boolean)
 data class PdfPageText(val text: String, val pageIndex: Int)
-data class PdfEmbeddedImageInfo(val resourceName: String, val width: Int, val height: Int)
+data class PdfEmbeddedImageInfo(val resourceName: String, val width: Int, val height: Int, val occurrence: Int)
 
 /** Reopen a document and inspect its interactive form fields without mutating it. */
 /** Reopen verification result for a saved PDF draft. */
@@ -338,10 +340,73 @@ class PdfEngine(private val context: Context) {
         try {
             PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
             val resources = document.getPage(pageIndex).resources ?: return emptyList()
-            return resources.xObjectNames.mapNotNull { name ->
+            val images = resources.xObjectNames.mapNotNull { name ->
                 val image = runCatching { resources.getXObject(name) as? PDImageXObject }.getOrNull() ?: return@mapNotNull null
-                PdfEmbeddedImageInfo(name.name, image.width, image.height)
-            }.distinctBy { it.resourceName }
+                name.name to image
+            }.toMap()
+            val parser = PDFStreamParser(document.getPage(pageIndex))
+            parser.parse()
+            val counts = mutableMapOf<String, Int>()
+            parser.tokens.mapNotNull { token ->
+                val operator = token as? Operator ?: return@mapNotNull null
+                if (operator.name != "Do") return@mapNotNull null
+                val index = parser.tokens.indexOf(token)
+                val resourceName = (parser.tokens.getOrNull(index - 1) as? COSName)?.name ?: return@mapNotNull null
+                val image = images[resourceName] ?: return@mapNotNull null
+                val occurrence = counts.getOrDefault(resourceName, 0)
+                counts[resourceName] = occurrence + 1
+                PdfEmbeddedImageInfo(resourceName, image.width, image.height, occurrence)
+            }
+        } finally { document.close() }
+    }
+
+    /** Move or resize a simple axis-aligned image XObject by updating its original cm matrix. */
+    fun transformEmbeddedImage(
+        uri: Uri, pageIndex: Int, resourceName: String, occurrence: Int,
+        left: Float, top: Float, width: Float, height: Float
+    ): File {
+        PdfEditorValidation.requireNormalizedRectangle(left, top, width, height)
+        require(resourceName.isNotBlank() && occurrence >= 0) { "Choose an embedded image first." }
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val page = document.getPage(pageIndex)
+            val resources = page.resources ?: error("This page has no image resources.")
+            require(resources.getXObject(COSName.getPDFName(resourceName)) is PDImageXObject) {
+                "The selected image is no longer available."
+            }
+            val parser = PDFStreamParser(page)
+            parser.parse()
+            val tokens = parser.tokens.toMutableList()
+            var seen = 0
+            var matrixIndex = -1
+            tokens.forEachIndexed { index, token ->
+                val op = token as? Operator ?: return@forEachIndexed
+                if (op.name == "Do" && (tokens.getOrNull(index - 1) as? COSName)?.name == resourceName) {
+                    if (seen == occurrence) matrixIndex = index - 2
+                    seen++
+                }
+            }
+            require(matrixIndex >= 6 && (tokens.getOrNull(matrixIndex) as? Operator)?.name == "cm") {
+                "This image uses a complex or shared transform that cannot be safely moved by this editor."
+            }
+            val matrix = (matrixIndex - 6 until matrixIndex).map { tokens[it] as? COSNumber
+                ?: error("The image transform is not a simple six-number matrix.") }
+            require(kotlin.math.abs(matrix[1].floatValue()) < 0.001f && kotlin.math.abs(matrix[2].floatValue()) < 0.001f) {
+                "Rotated or skewed images are not supported by the move/resize control yet."
+            }
+            require(seen > occurrence) { "The selected image occurrence was not found." }
+            val box = page.cropBox
+            val x = box.lowerLeftX + left * box.width
+            val y = box.lowerLeftY + (1f - top - height) * box.height
+            val w = width * box.width
+            val h = height * box.height
+            val values = listOf(w, 0f, 0f, h, x, y)
+            values.forEachIndexed { i, value -> tokens[matrixIndex - 6 + i] = COSFloat(value) }
+            val rewritten = PDStream(document)
+            rewritten.createOutputStream().use { output -> ContentStreamWriter(output).writeTokens(tokens) }
+            page.setContents(rewritten)
+            return saveEdited(document, "embedded_image_transformed")
         } finally { document.close() }
     }
 
