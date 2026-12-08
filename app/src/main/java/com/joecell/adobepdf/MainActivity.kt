@@ -1800,23 +1800,23 @@ private fun PdfPagePreview(
                         Modifier.fillMaxSize()
                             .pointerInput(layout, pageIndex, longPressSelection) {
                                 if (longPressSelection) {
-                                    androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress(
-                                        onDragStart = { point ->
-                                            val x = point.x / size.width * layout.pageWidth
-                                            val y = point.y / size.height * layout.pageHeight
-                                            val glyph = layout.glyphs.minByOrNull { candidate ->
-                                                val dx = when {
-                                                    x < candidate.x -> candidate.x - x
-                                                    x > candidate.x + candidate.width -> x - (candidate.x + candidate.width)
-                                                    else -> 0f
-                                                }
-                                                val dy = when {
-                                                    y < candidate.top -> candidate.top - y
-                                                    y > candidate.top + candidate.height -> y - (candidate.top + candidate.height)
-                                                    else -> 0f
-                                                }
-                                                dx * dx + dy * dy
-                                            } ?: return@detectDragGesturesAfterLongPress
+                                    detectTapGestures(onLongPress = { point ->
+                                        val x = point.x / size.width * layout.pageWidth
+                                        val y = point.y / size.height * layout.pageHeight
+                                        val glyph = layout.glyphs.minByOrNull { candidate ->
+                                            val dx = when {
+                                                x < candidate.x -> candidate.x - x
+                                                x > candidate.x + candidate.width -> x - (candidate.x + candidate.width)
+                                                else -> 0f
+                                            }
+                                            val dy = when {
+                                                y < candidate.top -> candidate.top - y
+                                                y > candidate.top + candidate.height -> y - (candidate.top + candidate.height)
+                                                else -> 0f
+                                            }
+                                            dx * dx + dy * dy
+                                        }
+                                        if (glyph != null) {
                                             val pivot = glyph.start.coerceIn(0, layout.text.length)
                                             var start = pivot
                                             var end = glyph.end.coerceIn(pivot, layout.text.length)
@@ -1828,35 +1828,8 @@ private fun PdfPagePreview(
                                                 focusGlyph = layout.glyphs.lastOrNull { it.start < end && it.end >= end } ?: glyph
                                                 onTextSelection(pageIndex, start, end, layout.text.substring(start, end))
                                             }
-                                        },
-                                        onDrag = { change, _ ->
-                                            val x = change.position.x / size.width * layout.pageWidth
-                                            val y = change.position.y / size.height * layout.pageHeight
-                                            val glyph = layout.glyphs.minByOrNull { candidate ->
-                                                val dx = when {
-                                                    x < candidate.x -> candidate.x - x
-                                                    x > candidate.x + candidate.width -> x - (candidate.x + candidate.width)
-                                                    else -> 0f
-                                                }
-                                                val dy = when {
-                                                    y < candidate.top -> candidate.top - y
-                                                    y > candidate.top + candidate.height -> y - (candidate.top + candidate.height)
-                                                    else -> 0f
-                                                }
-                                                dx * dx + dy * dy
-                                            }
-                                            if (glyph != null) {
-                                                focusGlyph = glyph
-                                                val first = anchorGlyph
-                                                if (first != null) {
-                                                    val start = minOf(first.start, glyph.start).coerceAtLeast(0)
-                                                    val end = maxOf(first.end, glyph.end).coerceAtMost(layout.text.length)
-                                                    if (end > start) onTextSelection(pageIndex, start, end, layout.text.substring(start, end))
-                                                }
-                                            }
-                                            change.consume()
                                         }
-                                    )
+                                    })
                                 }
                             }
                             .pointerInput(layout, pageIndex, selectionMode) {
