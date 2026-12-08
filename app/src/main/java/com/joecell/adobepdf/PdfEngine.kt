@@ -29,6 +29,8 @@ import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.util.Matrix
 import java.io.File
@@ -39,6 +41,7 @@ import java.io.ByteArrayOutputStream
 data class PdfFormFieldInfo(val name: String, val type: String, val value: String, val readOnly: Boolean, val required: Boolean)
 data class PdfFormCapabilities(val hasAcroForm: Boolean, val hasXfaPacket: Boolean, val fields: List<PdfFormFieldInfo>)
 data class PdfAnnotationInfo(val index: Int, val subtype: String, val contents: String, val x: Float, val y: Float, val width: Float, val height: Float, val readOnly: Boolean)
+data class PdfPageText(val text: String, val pageIndex: Int)
 
 /** Reopen a document and inspect its interactive form fields without mutating it. */
 /** Reopen verification result for a saved PDF draft. */
@@ -255,6 +258,87 @@ class PdfEngine(private val context: Context) {
                 }
             } finally { bitmap.recycle() }
             return saveEdited(document, "image")
+        } finally { document.close() }
+    }
+
+    /** Extract real selectable text from a page; scanned pages need OCR first. */
+    fun getPageText(uri: Uri, pageIndex: Int): PdfPageText {
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val stripper = PDFTextStripper().apply {
+                startPage = pageIndex + 1
+                endPage = pageIndex + 1
+                sortByPosition = true
+            }
+            val text = stripper.getText(document).trimEnd()
+            require(text.isNotBlank()) { "This page has no selectable text. Run OCR on scanned pages first." }
+            return PdfPageText(text, pageIndex)
+        } finally { document.close() }
+    }
+
+    /** Apply real PDF text-markup annotations to the selected character range. */
+    fun addTextMarkupForSelection(uri: Uri, pageIndex: Int, start: Int, end: Int, subtype: String): File {
+        require(start >= 0 && end > start) { "Select some text first." }
+        val annotationSubtype = when (subtype.lowercase()) {
+            "highlight" -> "Highlight"
+            "underline" -> "Underline"
+            "strikethrough" -> "StrikeOut"
+            else -> error("Unsupported text markup type.")
+        }
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val positions = mutableListOf<Pair<Int, TextPosition>>()
+            var offset = 0
+            val stripper = object : PDFTextStripper() {
+                override fun writeString(text: String, textPositions: MutableList<TextPosition>) {
+                    textPositions.forEach { position ->
+                        val value = position.unicode.orEmpty()
+                        if (value.isNotEmpty()) {
+                            positions += offset to position
+                            offset += value.length
+                        }
+                    }
+                    offset += 1
+                }
+            }.apply {
+                startPage = pageIndex + 1
+                endPage = pageIndex + 1
+                sortByPosition = true
+            }
+            stripper.getText(document)
+            val selected = positions.filter { (index, position) ->
+                val length = position.unicode.orEmpty().length
+                index < end && index + length > start
+            }
+            require(selected.isNotEmpty()) { "The selected range has no matching PDF text positions." }
+            val page = document.getPage(pageIndex)
+            val crop = page.cropBox
+            val lineRects = selected.groupBy { (_, p) -> (p.yDirAdj / 3f).toInt() }
+                .values.map { line ->
+                    val left = line.minOf { it.second.xDirAdj }
+                    val right = line.maxOf { it.second.xDirAdj + it.second.widthDirAdj }
+                    val top = line.minOf { it.second.yDirAdj - it.second.heightDir() }
+                    val bottom = line.maxOf { it.second.yDirAdj }
+                    val x0 = crop.lowerLeftX + left
+                    val x1 = crop.lowerLeftX + right
+                    val y1 = crop.upperRightY - top
+                    val y0 = crop.upperRightY - bottom
+                    floatArrayOf(x0, y1, x1, y1, x0, y0, x1, y0)
+                }
+            val all = lineRects.flatMap { it.toList() }.toFloatArray()
+            val xMin = lineRects.minOf { minOf(it[0], it[4]) }
+            val xMax = lineRects.maxOf { maxOf(it[2], it[6]) }
+            val yMin = lineRects.minOf { minOf(it[5], it[7]) }
+            val yMax = lineRects.maxOf { maxOf(it[1], it[3]) }
+            val annotation = PDAnnotationTextMarkup(annotationSubtype).apply {
+                rectangle = PDRectangle(xMin, yMin, xMax - xMin, yMax - yMin)
+                quadPoints = all
+                contents = "${annotationSubtype} selected text"
+            }
+            page.annotations.add(annotation)
+            return saveEdited(document, "selected_text_${annotationSubtype.lowercase()}")
         } finally { document.close() }
     }
 
