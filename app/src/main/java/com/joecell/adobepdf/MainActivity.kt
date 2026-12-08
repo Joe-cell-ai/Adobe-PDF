@@ -1889,18 +1889,20 @@ private fun PdfPagePreview(
                                             if (activeHandle != null) {
                                                 val glyph = nearestGlyph(change.position)
                                                 if (glyph != null) {
-                                                    val currentStart = anchorGlyph
-                                                    val currentEnd = focusGlyph
                                                     if (activeHandle == 0) anchorGlyph = glyph else focusGlyph = glyph
+                                                    // If the dragged endpoint crosses the opposite endpoint, swap their
+                                                    // logical roles while retaining the same physical handle under the finger.
+                                                    if ((anchorGlyph?.start ?: 0) > (focusGlyph?.start ?: 0)) {
+                                                        val crossed = anchorGlyph
+                                                        anchorGlyph = focusGlyph
+                                                        focusGlyph = crossed
+                                                        activeHandle = if (activeHandle == 0) 1 else 0
+                                                    }
                                                     val first = anchorGlyph ?: glyph
                                                     val last = focusGlyph ?: glyph
                                                     val start = minOf(first.start, last.start).coerceAtLeast(0)
                                                     val end = maxOf(first.end, last.end).coerceAtMost(layout.text.length)
                                                     if (end > start) onTextSelection(pageIndex, start, end, layout.text.substring(start, end))
-                                                    // Keep the physical handle identity when endpoints pass one another.
-                                                    if (currentStart != null && currentEnd != null && first.start > last.start) {
-                                                        if (activeHandle == 0) activeHandle = 1 else activeHandle = 0
-                                                    }
                                                     change.consume()
                                                 }
                                             }
