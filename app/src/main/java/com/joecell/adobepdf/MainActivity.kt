@@ -132,6 +132,10 @@ private fun PdfHome() {
     var imageHeight by remember { mutableStateOf("35") }
     var showImagePlacementDialog by remember { mutableStateOf(false) }
     var replaceImageArea by remember { mutableStateOf(false) }
+    var replaceEmbeddedImage by remember { mutableStateOf(false) }
+    var embeddedImageName by remember { mutableStateOf("") }
+    var embeddedImageItems by remember { mutableStateOf<List<PdfEmbeddedImageInfo>>(emptyList()) }
+    var showEmbeddedImageDialog by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var noteText by remember { mutableStateOf("") }
     var showLinkDialog by remember { mutableStateOf(false) }
@@ -388,16 +392,27 @@ private fun PdfHome() {
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { imageUri ->
         val documentUri = activeUri
-        if (imageUri != null && documentUri != null) runOperation(if (replaceImageArea) "Replacing image region" else "Inserting image") {
-            if (replaceImageArea) {
-                engine.replaceImageRegion(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
-                    (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
-                    (imageWidth.toFloatOrNull() ?: 42f) / 100f, (imageHeight.toFloatOrNull() ?: 35f) / 100f)
-            } else {
-                engine.insertImage(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
-                    (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
-                    (imageWidth.toFloatOrNull() ?: 42f) / 100f,
-                    (imageHeight.toFloatOrNull() ?: 35f) / 100f)
+        if (imageUri != null && documentUri != null) {
+            when {
+                replaceEmbeddedImage -> {
+                    val targetPage = (imagePage.toIntOrNull() ?: 1) - 1
+                    val resource = embeddedImageName
+                    replaceEmbeddedImage = false
+                    runOperation("Replacing embedded PDF image") {
+                        engine.replaceEmbeddedImage(documentUri, imageUri, targetPage, resource)
+                    }
+                }
+                replaceImageArea -> runOperation("Replacing image region") {
+                    engine.replaceImageRegion(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
+                        (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
+                        (imageWidth.toFloatOrNull() ?: 42f) / 100f, (imageHeight.toFloatOrNull() ?: 35f) / 100f)
+                }
+                else -> runOperation("Inserting image") {
+                    engine.insertImage(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
+                        (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
+                        (imageWidth.toFloatOrNull() ?: 42f) / 100f,
+                        (imageHeight.toFloatOrNull() ?: 35f) / 100f)
+                }
             }
         }
     }
@@ -634,7 +649,8 @@ private fun PdfHome() {
                                     "Add text" to "Place new text on a page",
                                     "Replace existing text" to "Cover a text region and add replacement text",
                                     "Add image" to "Insert an image with position and size controls",
-                                    "Replace image region" to "Replace a selected image area",
+                                    "Replace image region" to "Cover and replace a page area",
+                                    "Replace embedded image" to "Replace an existing PDF image object in place",
                                     "Edit annotations" to "Select, reposition or delete annotations",
                                     "Create form field" to "Add an interactive text field",
                                     "Draw signature" to "Place a handwritten signature",
@@ -648,6 +664,18 @@ private fun PdfHome() {
                                             "Replace existing text" -> { replaceTextPage = "1"; showTextReplaceDialog = true }
                                             "Add image" -> showImagePlacementDialog = true
                                             "Replace image region" -> { replaceImageArea = true; showImagePlacementDialog = true }
+                                            "Replace embedded image" -> {
+                                                val targetPage = (imagePage.toIntOrNull() ?: 1) - 1
+                                                scope.launch {
+                                                    runCatching { withContext(Dispatchers.IO) { engine.listEmbeddedImages(activeUri ?: uri, targetPage) } }
+                                                        .onSuccess { items ->
+                                                            embeddedImageItems = items
+                                                            if (items.isEmpty()) message = "No replaceable embedded images found on page ${targetPage + 1}."
+                                                            else showEmbeddedImageDialog = true
+                                                        }
+                                                        .onFailure { message = it.message ?: "Could not inspect page images." }
+                                                }
+                                            }
                                             "Edit annotations" -> {
                                                 annotationPage = "1"; annotationIndex = 0
                                                 scope.launch {
@@ -1429,7 +1457,31 @@ private fun PdfHome() {
         }
     )
 
-    val clipboardManager = LocalClipboardManager.current\n    if (showTextSelectionDialog) AlertDialog(
+    val clipboardManager = LocalClipboardManager.current\n    if (showEmbeddedImageDialog) AlertDialog(
+        onDismissRequest = { showEmbeddedImageDialog = false },
+        title = { Text("Replace embedded image") },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Choose an image object already used on page ${imagePage.toIntOrNull() ?: 1}. Replacement preserves its existing PDF placement and size.", color = Color.Gray, fontSize = 12.sp)
+                embeddedImageItems.forEach { item ->
+                    OutlinedButton(onClick = {
+                        embeddedImageName = item.resourceName
+                        replaceEmbeddedImage = true
+                        showEmbeddedImageDialog = false
+                        pickImage.launch("image/*")
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text("Image ${item.resourceName}", fontWeight = FontWeight.SemiBold)
+                            Text("${item.width} × ${item.height} px", color = Color.Gray, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showEmbeddedImageDialog = false }) { Text("Cancel") } }
+    )
+
+    if (showTextSelectionDialog) AlertDialog(
         onDismissRequest = { showTextSelectionDialog = false },
         title = { Text("Select text on page ${selectedPageIndex + 1}") },
         text = {
