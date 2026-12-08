@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PdfHome() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val launchIntent = remember { (context as? android.app.Activity)?.intent }
     val launchUri = remember { launchIntent?.data }
     val createPdfFromImages = remember { launchIntent?.getBooleanExtra("create_pdf_from_images", false) == true }
@@ -194,6 +195,11 @@ private fun PdfHome() {
     var selectedPageIndex by remember { mutableIntStateOf(0) }
     var selectedPageNumber by remember { mutableStateOf("1") }
     var selectedTextValue by remember { mutableStateOf(TextFieldValue("")) }
+    var textSelectionMode by remember { mutableStateOf(false) }
+    var selectedPdfTextPage by remember { mutableIntStateOf(-1) }
+    var selectedPdfTextStart by remember { mutableIntStateOf(-1) }
+    var selectedPdfTextEnd by remember { mutableIntStateOf(-1) }
+    var selectedPdfText by remember { mutableStateOf("") }
     var markupType by remember { mutableStateOf("Underline") }
     var markupPage by remember { mutableStateOf("1") }
     var markupLeft by remember { mutableStateOf("10") }
@@ -622,7 +628,18 @@ private fun PdfHome() {
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         itemsIndexed((0 until pageCount).toList()) { index, _ ->
-                            PdfPagePreview(uri, index, 2400, Modifier.fillMaxWidth())
+                            PdfPagePreview(
+                                uri, index, 2400, Modifier.fillMaxWidth(),
+                                selectionMode = textSelectionMode,
+                                engine = engine,
+                                onTextSelection = { page, start, end, text ->
+                                    selectedPdfTextPage = page
+                                    selectedPdfTextStart = start
+                                    selectedPdfTextEnd = end
+                                    selectedPdfText = text
+                                },
+                                onSelectionError = { message = it }
+                            )
                         }
                     }
                     }
@@ -638,19 +655,58 @@ private fun PdfHome() {
                             }
                         }
                     }
+                    if (selectedPdfTextStart >= 0 && selectedPdfTextEnd > selectedPdfTextStart && selectedPdfText.isNotBlank()) {
+                        Surface(color = Color.White, shadowElevation = 12.dp) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    clipboardManager.setText(AnnotatedString(selectedPdfText))
+                                    message = "Selected PDF text copied."
+                                    selectedPdfTextStart = -1
+                                    selectedPdfTextEnd = -1
+                                }) { Icon(Icons.Default.ContentCopy, null); Text("Copy") }
+                                TextButton(enabled = !busy, onClick = {
+                                    val docUri = activeUri ?: uri
+                                    val page = selectedPdfTextPage
+                                    val start = selectedPdfTextStart
+                                    val end = selectedPdfTextEnd
+                                    textSelectionMode = false
+                                    selectedPdfTextStart = -1; selectedPdfTextEnd = -1
+                                    runOperation("Highlighting selected PDF text") { engine.addTextMarkupForSelection(docUri, page, start, end, "highlight") }
+                                }) { Icon(Icons.Default.Highlight, null); Text("Highlight") }
+                                TextButton(enabled = !busy, onClick = {
+                                    val docUri = activeUri ?: uri
+                                    val page = selectedPdfTextPage
+                                    val start = selectedPdfTextStart
+                                    val end = selectedPdfTextEnd
+                                    textSelectionMode = false
+                                    selectedPdfTextStart = -1; selectedPdfTextEnd = -1
+                                    runOperation("Underlining selected PDF text") { engine.addTextMarkupForSelection(docUri, page, start, end, "underline") }
+                                }) { Icon(Icons.Default.FormatUnderlined, null); Text("Underline") }
+                                TextButton(enabled = !busy, onClick = {
+                                    val docUri = activeUri ?: uri
+                                    val page = selectedPdfTextPage
+                                    val start = selectedPdfTextStart
+                                    val end = selectedPdfTextEnd
+                                    textSelectionMode = false
+                                    selectedPdfTextStart = -1; selectedPdfTextEnd = -1
+                                    runOperation("Striking through selected PDF text") { engine.addTextMarkupForSelection(docUri, page, start, end, "strikethrough") }
+                                }) { Icon(Icons.Default.FormatStrikethrough, null); Text("Strikethrough") }
+                            }
+                        }
+                    }
                     Surface(color = Color.White, shadowElevation = 10.dp) {
                         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 2.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                             AcrobatBottomTool("Edit PDF", Icons.Default.Edit, activeBottomTool == "Edit PDF") { activeBottomTool = "Edit PDF"; showEditorWorkspace = true }
-                            AcrobatBottomTool("Select text", Icons.Default.TextFields, activeBottomTool == "Select text") {
+                            AcrobatBottomTool("Select text", Icons.Default.TextFields, textSelectionMode) {
                                 activeBottomTool = "Select text"
-                                val docUri = activeUri ?: uri
-                                selectedPageIndex = (selectedPageNumber.toIntOrNull() ?: 1) - 1
-                                scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { engine.getPageText(docUri, selectedPageIndex).text } }
-                                        .onSuccess { text -> selectedPageText = text; selectedTextValue = TextFieldValue(text); showTextSelectionDialog = true }
-                                        .onFailure { message = it.message ?: "Could not extract selectable text. Scanned pages may need OCR." }
-                                }
+                                textSelectionMode = !textSelectionMode
+                                selectedPdfTextPage = -1
+                                selectedPdfTextStart = -1
+                                selectedPdfTextEnd = -1
+                                selectedPdfText = ""
+                                message = if (textSelectionMode) "Drag across text on the PDF page to select it." else "Text selection mode off."
                             }
                             AcrobatBottomTool("Comment", Icons.Default.Comment, activeBottomTool == "Comment") { activeBottomTool = "Comment"; showNoteDialog = true }
                             AcrobatBottomTool("Highlight", Icons.Default.Highlight, activeBottomTool == "Highlight") { activeBottomTool = "Highlight"; showHighlightDialog = true }
@@ -1504,7 +1560,6 @@ private fun PdfHome() {
         }
     )
 
-    val clipboardManager = LocalClipboardManager.current
     if (showTextObjectEditDialog) AlertDialog(
         onDismissRequest = { showTextObjectEditDialog = false },
         title = { Text("Edit existing PDF text") },
@@ -1754,9 +1809,25 @@ private fun PositionPicker(x: Float, y: Float, onPositionChange: (Float, Float) 
 }
 
 @Composable
-private fun PdfPagePreview(uri: Uri, pageIndex: Int, maxDimension: Int, modifier: Modifier = Modifier) {
+private fun PdfPagePreview(
+    uri: Uri, pageIndex: Int, maxDimension: Int, modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    engine: PdfEngine? = null,
+    onTextSelection: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
+    onSelectionError: (String) -> Unit = {}
+) {
     var bitmap by remember(uri, pageIndex, maxDimension) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var textLayout by remember(uri, pageIndex, selectionMode) { mutableStateOf<PdfPageTextLayout?>(null) }
+    var anchorGlyph by remember(uri, pageIndex) { mutableStateOf<PdfTextGlyph?>(null) }
+    var focusGlyph by remember(uri, pageIndex) { mutableStateOf<PdfTextGlyph?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(uri, pageIndex, selectionMode, engine) {
+        if (selectionMode && engine != null) {
+            runCatching { withContext(Dispatchers.IO) { engine.getPageTextLayout(uri, pageIndex) } }
+                .onSuccess { textLayout = it }
+                .onFailure { textLayout = null; onSelectionError(it.message ?: "This page has no selectable text. Run OCR first.") }
+        } else { textLayout = null; anchorGlyph = null; focusGlyph = null }
+    }
     LaunchedEffect(uri, pageIndex, maxDimension) {
         bitmap = withContext(Dispatchers.IO) {
             val descriptor = if (uri.scheme == "file") {
@@ -1791,12 +1862,79 @@ private fun PdfPagePreview(uri: Uri, pageIndex: Int, maxDimension: Int, modifier
             Box(Modifier.fillMaxWidth().height(150.dp).background(Color.White), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
         } else {
             val pageAspectRatio = image.width.toFloat() / image.height.toFloat()
-            Image(
-                image.asImageBitmap(),
-                contentDescription = "PDF page ${pageIndex + 1}",
-                modifier = Modifier.fillMaxWidth().aspectRatio(pageAspectRatio),
-                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
-            )
+            Box(Modifier.fillMaxWidth().aspectRatio(pageAspectRatio)) {
+                Image(
+                    image.asImageBitmap(),
+                    contentDescription = "PDF page ${pageIndex + 1}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
+                )
+                val layout = textLayout
+                if (selectionMode && layout != null) {
+                    androidx.compose.foundation.Canvas(
+                        Modifier.fillMaxSize().pointerInput(layout, pageIndex) {
+                            fun nearestGlyph(point: androidx.compose.ui.geometry.Offset): PdfTextGlyph? {
+                                val x = point.x / size.width * layout.pageWidth
+                                val y = point.y / size.height * layout.pageHeight
+                                return layout.glyphs.minByOrNull { glyph ->
+                                    val dx = when {
+                                        x < glyph.x -> glyph.x - x
+                                        x > glyph.x + glyph.width -> x - (glyph.x + glyph.width)
+                                        else -> 0f
+                                    }
+                                    val dy = when {
+                                        y < glyph.top -> glyph.top - y
+                                        y > glyph.top + glyph.height -> y - (glyph.top + glyph.height)
+                                        else -> 0f
+                                    }
+                                    dx * dx + dy * dy
+                                }
+                            }
+                            detectDragGestures(
+                                onDragStart = { point ->
+                                    anchorGlyph = nearestGlyph(point)
+                                    focusGlyph = anchorGlyph
+                                },
+                                onDrag = { change, _ ->
+                                    focusGlyph = nearestGlyph(change.position)
+                                    change.consume()
+                                },
+                                onDragEnd = {
+                                    val first = anchorGlyph
+                                    val last = focusGlyph
+                                    if (first != null && last != null) {
+                                        val start = minOf(first.start, last.start)
+                                        val end = maxOf(first.end, last.end)
+                                        if (end > start && end <= layout.text.length) {
+                                            onTextSelection(pageIndex, start, end, layout.text.substring(start, end))
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    ) {
+                        val first = anchorGlyph
+                        val last = focusGlyph
+                        if (first != null && last != null) {
+                            val start = minOf(first.start, last.start)
+                            val end = maxOf(first.end, last.end)
+                            layout.glyphs.filter { it.start < end && it.end > start }.forEach { glyph ->
+                                drawRect(
+                                    color = Color(0x66528BFF),
+                                    topLeft = androidx.compose.ui.geometry.Offset(
+                                        glyph.x / layout.pageWidth * size.width,
+                                        glyph.top / layout.pageHeight * size.height
+                                    ),
+                                    size = androidx.compose.ui.geometry.Size(
+                                        glyph.width / layout.pageWidth * size.width,
+                                        glyph.height / layout.pageHeight * size.height
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
