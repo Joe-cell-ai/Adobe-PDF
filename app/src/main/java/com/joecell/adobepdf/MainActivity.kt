@@ -2,6 +2,10 @@ package com.joecell.adobepdf
 
 import android.net.Uri
 import android.os.Bundle
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.graphics.Rect
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -196,6 +200,7 @@ private fun PdfHome() {
     var selectedPdfTextEnd by remember { mutableIntStateOf(-1) }
     var selectedPdfText by remember { mutableStateOf("") }
     var selectionMenuOffset by remember { mutableStateOf(androidx.compose.ui.unit.IntOffset(16, 96)) }
+    var selectionActionMode by remember { mutableStateOf<ActionMode?>(null) }
     var markupType by remember { mutableStateOf("Underline") }
     var markupPage by remember { mutableStateOf("1") }
     var markupLeft by remember { mutableStateOf("10") }
@@ -313,6 +318,85 @@ private fun PdfHome() {
                 message = "$label completed. Undo is available; save the PDF to keep changes."
             } catch (e: Exception) { beforeSnapshot?.delete(); message = e.message ?: "$label failed." }
             finally { busy = false }
+        }
+    }
+
+    LaunchedEffect(selectedPdfTextPage, selectedPdfTextStart, selectedPdfTextEnd, selectedPdfText) {
+        val hasSelection = selectedPdfTextStart >= 0 &&
+            selectedPdfTextEnd > selectedPdfTextStart && selectedPdfText.isNotBlank()
+        if (!hasSelection) {
+            selectionActionMode?.finish()
+            selectionActionMode = null
+        } else {
+            val currentMode = selectionActionMode
+            if (currentMode != null) {
+                currentMode.invalidateContentRect()
+            } else {
+                val hostView = androidx.compose.ui.platform.LocalView.current
+                val callback = object : ActionMode.Callback2() {
+                    override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                        menu.add(Menu.NONE, 1, 0, "Copy").apply {
+                            setIcon(android.R.drawable.ic_menu_copy)
+                            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                        }
+                        menu.add(Menu.NONE, 2, 1, "Highlight")
+                            .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                        menu.add(Menu.NONE, 3, 2, "Underline")
+                            .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                        menu.add(Menu.NONE, 4, 3, "Strikethrough")
+                            .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                        return true
+                    }
+
+                    override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+
+                    override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                        val docUri = activeUri ?: uri
+                        val page = selectedPdfTextPage
+                        val start = selectedPdfTextStart
+                        val end = selectedPdfTextEnd
+                        when (item.itemId) {
+                            1 -> {
+                                val systemClipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                systemClipboard.setPrimaryClip(android.content.ClipData.newPlainText("PDF text", selectedPdfText))
+                                message = "Selected PDF text copied."
+                            }
+                            2, 3, 4 -> {
+                                val markup = when (item.itemId) {
+                                    2 -> "highlight"
+                                    3 -> "underline"
+                                    else -> "strikethrough"
+                                }
+                                val label = when (item.itemId) {
+                                    2 -> "Highlighting"
+                                    3 -> "Underlining"
+                                    else -> "Striking through"
+                                }
+                                runOperation("$label selected PDF text") {
+                                    engine.addTextMarkupForSelection(docUri, page, start, end, markup)
+                                }
+                            }
+                            else -> return false
+                        }
+                        selectedPdfTextStart = -1
+                        selectedPdfTextEnd = -1
+                        selectedPdfText = ""
+                        mode.finish()
+                        return true
+                    }
+
+                    override fun onDestroyActionMode(mode: ActionMode) {
+                        if (selectionActionMode === mode) selectionActionMode = null
+                    }
+
+                    override fun onGetContentRect(mode: ActionMode, view: android.view.View, outRect: Rect) {
+                        val x = selectionMenuOffset.x
+                        val y = selectionMenuOffset.y
+                        outRect.set(x, y, x + 1, y + 1)
+                    }
+                }
+                selectionActionMode = hostView.startActionMode(callback, ActionMode.TYPE_FLOATING)
+            }
         }
     }
 
@@ -662,58 +746,6 @@ private fun PdfHome() {
                                 }
                                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                 if (output != null) TextButton(onClick = { saveFile.launch(output!!.name) }) { Icon(Icons.Default.SaveAlt, null); Text("Save") }
-                            }
-                        }
-                    }
-                    if (selectedPdfTextStart >= 0 && selectedPdfTextEnd > selectedPdfTextStart && selectedPdfText.isNotBlank()) {
-                        androidx.compose.ui.window.Popup(
-                            alignment = Alignment.TopStart,
-                            offset = selectionMenuOffset,
-                            properties = androidx.compose.ui.window.PopupProperties(focusable = false)
-                        ) {
-                            Surface(
-                                modifier = Modifier.wrapContentWidth(),
-                                color = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(24.dp),
-                                tonalElevation = 5.dp
-                            ) {
-                            Column(Modifier.width(190.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp), horizontalAlignment = Alignment.Start) {
-                                TextButton(onClick = {
-                                    clipboardManager.setText(AnnotatedString(selectedPdfText))
-                                    message = "Selected PDF text copied."
-                                    textSelectionMode = false
-                                    selectedPdfTextStart = -1
-                                    selectedPdfTextEnd = -1
-                                }) { Icon(Icons.Default.ContentCopy, null); Text("Copy") }
-                                TextButton(enabled = !busy, onClick = {
-                                    val docUri = activeUri ?: uri
-                                    val page = selectedPdfTextPage
-                                    val start = selectedPdfTextStart
-                                    val end = selectedPdfTextEnd
-                                    textSelectionMode = false
-                                    selectedPdfTextStart = -1; selectedPdfTextEnd = -1
-                                    runOperation("Highlighting selected PDF text") { engine.addTextMarkupForSelection(docUri, page, start, end, "highlight") }
-                                }) { Icon(Icons.Default.Highlight, null); Text("Highlight") }
-                                TextButton(enabled = !busy, onClick = {
-                                    val docUri = activeUri ?: uri
-                                    val page = selectedPdfTextPage
-                                    val start = selectedPdfTextStart
-                                    val end = selectedPdfTextEnd
-                                    textSelectionMode = false
-                                    selectedPdfTextStart = -1; selectedPdfTextEnd = -1
-                                    runOperation("Underlining selected PDF text") { engine.addTextMarkupForSelection(docUri, page, start, end, "underline") }
-                                }) { Icon(Icons.Default.FormatUnderlined, null); Text("Underline") }
-                                TextButton(enabled = !busy, onClick = {
-                                    val docUri = activeUri ?: uri
-                                    val page = selectedPdfTextPage
-                                    val start = selectedPdfTextStart
-                                    val end = selectedPdfTextEnd
-                                    textSelectionMode = false
-                                    selectedPdfTextStart = -1; selectedPdfTextEnd = -1
-                                    runOperation("Striking through selected PDF text") { engine.addTextMarkupForSelection(docUri, page, start, end, "strikethrough") }
-                                }) { Icon(Icons.Default.FormatStrikethrough, null); Text("Strikethrough") }
-                            }
                             }
                         }
                     }
