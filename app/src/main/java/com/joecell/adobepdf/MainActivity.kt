@@ -1591,6 +1591,16 @@ private fun PdfHome() {
                                             .onFailure { message = it.message ?: "Could not export embedded image." }
                                     }
                                 }) { Text("Export") }
+                                TextButton(enabled = !busy, onClick = {
+                                    val docUri = activeUri
+                                    val targetPage = (imagePage.toIntOrNull() ?: 1) - 1
+                                    if (docUri != null) {
+                                        showEmbeddedImageDialog = false
+                                        runOperation("Removing embedded image") {
+                                            engine.deleteEmbeddedImage(docUri, targetPage, item.resourceName, item.occurrence)
+                                        }
+                                    }
+                                }) { Text("Delete") }
                             }
                         }
                     }
