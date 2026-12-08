@@ -347,7 +347,7 @@ class PdfEngine(private val context: Context) {
             val parser = PDFStreamParser(document.getPage(pageIndex))
             parser.parse()
             val counts = mutableMapOf<String, Int>()
-            parser.tokens.mapIndexedNotNull { index, token ->
+            return parser.tokens.mapIndexedNotNull { index, token ->
                 val operator = token as? Operator ?: return@mapIndexedNotNull null
                 if (operator.name != "Do") return@mapIndexedNotNull null
                 val resourceName = (parser.tokens.getOrNull(index - 1) as? COSName)?.name ?: return@mapIndexedNotNull null
