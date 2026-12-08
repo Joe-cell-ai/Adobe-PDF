@@ -425,8 +425,15 @@ class PdfEngine(private val context: Context) {
                     seen++
                 }
             }
-            require(matrixIndex >= 6 && (tokens.getOrNull(matrixIndex) as? Operator)?.name == "cm") {
+            require(matrixIndex >= 7 && (tokens.getOrNull(matrixIndex) as? Operator)?.name == "cm") {
                 "This image uses a complex or shared transform that cannot be safely moved by this editor."
+            }
+            val drawStart = matrixIndex - 7
+            require((tokens.getOrNull(drawStart) as? Operator)?.name == "q") {
+                "The image draw is not isolated by a graphics-state save; refusing to change neighbouring page content."
+            }
+            require((tokens.getOrNull(index + 1) as? Operator)?.name == "Q") {
+                "The image draw is not isolated by a graphics-state restore; refusing to change neighbouring page content."
             }
             val matrix = (matrixIndex - 6 until matrixIndex).map { tokens[it] as? COSNumber
                 ?: error("The image transform is not a simple six-number matrix.") }
@@ -470,8 +477,12 @@ class PdfEngine(private val context: Context) {
                 if (op.name == "Do" && (tokens.getOrNull(index - 1) as? COSName)?.name == resourceName) {
                     if (seen == occurrence) {
                         val matrixIndex = index - 2
-                        require(matrixIndex >= 6 && (tokens.getOrNull(matrixIndex) as? Operator)?.name == "cm") {
+                        require(matrixIndex >= 7 && (tokens.getOrNull(matrixIndex) as? Operator)?.name == "cm") {
                             "This image uses a complex transform that cannot be safely removed by this editor."
+                        }
+                        require((tokens.getOrNull(matrixIndex - 7) as? Operator)?.name == "q" &&
+                            (tokens.getOrNull(index + 1) as? Operator)?.name == "Q") {
+                            "The image draw is not isolated by a graphics-state save and restore; refusing to remove neighbouring page content."
                         }
                         val matrix = (matrixIndex - 6 until matrixIndex).map {
                             tokens.getOrNull(it) as? COSNumber
@@ -481,17 +492,22 @@ class PdfEngine(private val context: Context) {
                             kotlin.math.abs(matrix[2].floatValue()) < 0.001f) {
                             "Rotated or skewed images are not supported by image removal yet."
                         }
-                        start = index - 8
+                        start = index - 9
                     }
                     seen++
                 }
             }
             require(seen > occurrence && start >= 0) { "The selected image occurrence was not found." }
-            val end = start + 8
-            require(end < tokens.size && (tokens[end] as? Operator)?.name == "Do") {
-                "The selected image draw could not be isolated safely."
+            val end = start + 9
+            require((tokens.getOrNull(start) as? Operator)?.name == "q" &&
+                (tokens.getOrNull(end - 2) as? Operator)?.name == "cm" &&
+                (tokens.getOrNull(end - 1) as? COSName)?.name == resourceName &&
+                (tokens.getOrNull(end) as? Operator)?.name == "Do" &&
+                (tokens.getOrNull(end + 1) as? Operator)?.name == "Q") {
+                "The selected image draw could not be isolated safely; neighbouring content was left unchanged."
             }
-            repeat(end - start + 1) { tokens.removeAt(start) }
+            // Remove the matching Q as well as q/cm/Do, keeping the surrounding graphics-state stack balanced.
+            repeat(end - start + 2) { tokens.removeAt(start) }
             val rewritten = PDStream(document)
             rewritten.createOutputStream().use { output -> ContentStreamWriter(output).writeTokens(tokens) }
             page.setContents(rewritten)
