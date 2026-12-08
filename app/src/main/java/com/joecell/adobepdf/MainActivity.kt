@@ -1800,35 +1800,63 @@ private fun PdfPagePreview(
                         Modifier.fillMaxSize()
                             .pointerInput(layout, pageIndex, longPressSelection) {
                                 if (longPressSelection) {
-                                    detectTapGestures(onLongPress = { point ->
-                                        val x = point.x / size.width * layout.pageWidth
-                                        val y = point.y / size.height * layout.pageHeight
-                                        val glyph = layout.glyphs.minByOrNull { candidate ->
-                                            val dx = when {
-                                                x < candidate.x -> candidate.x - x
-                                                x > candidate.x + candidate.width -> x - (candidate.x + candidate.width)
-                                                else -> 0f
+                                    androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress(
+                                        onDragStart = { point ->
+                                            val x = point.x / size.width * layout.pageWidth
+                                            val y = point.y / size.height * layout.pageHeight
+                                            val glyph = layout.glyphs.minByOrNull { candidate ->
+                                                val dx = when {
+                                                    x < candidate.x -> candidate.x - x
+                                                    x > candidate.x + candidate.width -> x - (candidate.x + candidate.width)
+                                                    else -> 0f
+                                                }
+                                                val dy = when {
+                                                    y < candidate.top -> candidate.top - y
+                                                    y > candidate.top + candidate.height -> y - (candidate.top + candidate.height)
+                                                    else -> 0f
+                                                }
+                                                dx * dx + dy * dy
+                                            } ?: return@detectDragGesturesAfterLongPress
+                                            val pivot = glyph.start.coerceIn(0, layout.text.length)
+                                            var start = pivot
+                                            var end = glyph.end.coerceIn(pivot, layout.text.length)
+                                            while (start > 0 && !layout.text[start - 1].isWhitespace()) start--
+                                            while (end < layout.text.length && !layout.text[end].isWhitespace()) end++
+                                            while (start < end && layout.text[start].isWhitespace()) start++
+                                            if (end > start) {
+                                                anchorGlyph = layout.glyphs.firstOrNull { it.start <= start && it.end > start } ?: glyph
+                                                focusGlyph = layout.glyphs.lastOrNull { it.start < end && it.end >= end } ?: glyph
+                                                onTextSelection(pageIndex, start, end, layout.text.substring(start, end))
                                             }
-                                            val dy = when {
-                                                y < candidate.top -> candidate.top - y
-                                                y > candidate.top + candidate.height -> y - (candidate.top + candidate.height)
-                                                else -> 0f
+                                        },
+                                        onDrag = { change, _ ->
+                                            val x = change.position.x / size.width * layout.pageWidth
+                                            val y = change.position.y / size.height * layout.pageHeight
+                                            val glyph = layout.glyphs.minByOrNull { candidate ->
+                                                val dx = when {
+                                                    x < candidate.x -> candidate.x - x
+                                                    x > candidate.x + candidate.width -> x - (candidate.x + candidate.width)
+                                                    else -> 0f
+                                                }
+                                                val dy = when {
+                                                    y < candidate.top -> candidate.top - y
+                                                    y > candidate.top + candidate.height -> y - (candidate.top + candidate.height)
+                                                    else -> 0f
+                                                }
+                                                dx * dx + dy * dy
                                             }
-                                            dx * dx + dy * dy
-                                        } ?: return@detectTapGestures
-                                        val text = layout.text
-                                        val pivot = glyph.start.coerceIn(0, text.length)
-                                        var start = pivot
-                                        var end = glyph.end.coerceIn(pivot, text.length)
-                                        while (start > 0 && !text[start - 1].isWhitespace()) start--
-                                        while (end < text.length && !text[end].isWhitespace()) end++
-                                        while (start < end && text[start].isWhitespace()) start++
-                                        if (end > start) {
-                                            anchorGlyph = glyph
-                                            focusGlyph = glyph
-                                            onTextSelection(pageIndex, start, end, text.substring(start, end))
+                                            if (glyph != null) {
+                                                focusGlyph = glyph
+                                                val first = anchorGlyph
+                                                if (first != null) {
+                                                    val start = minOf(first.start, glyph.start).coerceAtLeast(0)
+                                                    val end = maxOf(first.end, glyph.end).coerceAtMost(layout.text.length)
+                                                    if (end > start) onTextSelection(pageIndex, start, end, layout.text.substring(start, end))
+                                                }
+                                            }
+                                            change.consume()
                                         }
-                                    })
+                                    )
                                 }
                             }
                             .pointerInput(layout, pageIndex, selectionMode) {
