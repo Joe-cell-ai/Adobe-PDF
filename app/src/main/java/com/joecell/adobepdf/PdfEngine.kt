@@ -50,6 +50,8 @@ data class PdfFormFieldInfo(val name: String, val type: String, val value: Strin
 data class PdfFormCapabilities(val hasAcroForm: Boolean, val hasXfaPacket: Boolean, val fields: List<PdfFormFieldInfo>)
 data class PdfAnnotationInfo(val index: Int, val subtype: String, val contents: String, val x: Float, val y: Float, val width: Float, val height: Float, val readOnly: Boolean)
 data class PdfPageText(val text: String, val pageIndex: Int)
+data class PdfTextGlyph(val start: Int, val end: Int, val x: Float, val top: Float, val width: Float, val height: Float)
+data class PdfPageTextLayout(val text: String, val pageIndex: Int, val pageWidth: Float, val pageHeight: Float, val glyphs: List<PdfTextGlyph>)
 data class PdfEmbeddedImageInfo(val resourceName: String, val width: Int, val height: Int, val occurrence: Int)
 
 /** Reopen a document and inspect its interactive form fields without mutating it. */
@@ -460,6 +462,44 @@ class PdfEngine(private val context: Context) {
         } finally { document.close() }
     }
 
+    /** Extract page text and glyph bounds for direct selection over the rendered PDF page. */
+    fun getPageTextLayout(uri: Uri, pageIndex: Int): PdfPageTextLayout {
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val page = document.getPage(pageIndex)
+            require(page.rotation % 360 == 0) { "Direct text selection is not supported on rotated pages yet." }
+            val crop = page.cropBox
+            val glyphs = mutableListOf<PdfTextGlyph>()
+            val output = StringBuilder()
+            val stripper = object : PDFTextStripper() {
+                override fun writeString(text: String, textPositions: MutableList<TextPosition>) {
+                    var localCursor = 0
+                    textPositions.forEach { position ->
+                        val value = position.unicode.orEmpty()
+                        if (value.isNotEmpty()) {
+                            val found = text.indexOf(value, localCursor)
+                            val localStart = if (found >= 0) found else localCursor
+                            val start = output.length + localStart
+                            glyphs += PdfTextGlyph(start, start + value.length, position.xDirAdj,
+                                position.yDirAdj - position.heightDir, position.widthDirAdj, position.heightDir)
+                            localCursor = localStart + value.length
+                        }
+                    }
+                    output.append(text).append('\n')
+                }
+            }.apply {
+                startPage = pageIndex + 1
+                endPage = pageIndex + 1
+                sortByPosition = true
+            }
+            stripper.getText(document)
+            val text = output.toString().trimEnd()
+            require(text.isNotBlank() && glyphs.isNotEmpty()) { "This page has no selectable text. Run OCR on scanned pages first." }
+            return PdfPageTextLayout(text, pageIndex, crop.width, crop.height, glyphs)
+        } finally { document.close() }
+    }
+
     /** Extract real selectable text from a page; scanned pages need OCR first. */
     fun getPageText(uri: Uri, pageIndex: Int): PdfPageText {
         val document = openDocument(uri)
@@ -489,17 +529,20 @@ class PdfEngine(private val context: Context) {
         try {
             PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
             val positions = mutableListOf<Pair<Int, TextPosition>>()
-            var offset = 0
+            var outputOffset = 0
             val stripper = object : PDFTextStripper() {
                 override fun writeString(text: String, textPositions: MutableList<TextPosition>) {
+                    var localCursor = 0
                     textPositions.forEach { position ->
                         val value = position.unicode.orEmpty()
                         if (value.isNotEmpty()) {
-                            positions += offset to position
-                            offset += value.length
+                            val found = text.indexOf(value, localCursor)
+                            val localStart = if (found >= 0) found else localCursor
+                            positions += (outputOffset + localStart) to position
+                            localCursor = localStart + value.length
                         }
                     }
-                    offset += 1
+                    outputOffset += text.length + 1
                 }
             }.apply {
                 startPage = pageIndex + 1
