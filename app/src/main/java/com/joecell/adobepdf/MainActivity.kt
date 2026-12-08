@@ -650,8 +650,18 @@ private fun PdfHome() {
                         }
                     }
                     if (selectedPdfTextStart >= 0 && selectedPdfTextEnd > selectedPdfTextStart && selectedPdfText.isNotBlank()) {
-                        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+                        androidx.compose.ui.window.Popup(
+                            alignment = Alignment.TopCenter,
+                            offset = androidx.compose.ui.unit.IntOffset(0, 120),
+                            properties = androidx.compose.ui.window.PopupProperties(focusable = false)
+                        ) {
+                            Surface(
+                                modifier = Modifier.wrapContentWidth().shadow(16.dp, RoundedCornerShape(24.dp)),
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(24.dp),
+                                tonalElevation = 5.dp
+                            ) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = {
                                     clipboardManager.setText(AnnotatedString(selectedPdfText))
@@ -687,6 +697,7 @@ private fun PdfHome() {
                                     selectedPdfTextStart = -1; selectedPdfTextEnd = -1
                                     runOperation("Striking through selected PDF text") { engine.addTextMarkupForSelection(docUri, page, start, end, "strikethrough") }
                                 }) { Icon(Icons.Default.FormatStrikethrough, null); Text("Strikethrough") }
+                            }
                             }
                         }
                     }
