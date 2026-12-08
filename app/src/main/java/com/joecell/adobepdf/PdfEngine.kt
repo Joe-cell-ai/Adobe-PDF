@@ -907,6 +907,20 @@ class PdfEngine(private val context: Context) {
             return saveEdited(document, "annotation_edit")
         } finally { document.close() }
     }
+    /** Remove one selected annotation without flattening the underlying page content. */
+    fun deleteAnnotation(uri: Uri, pageIndex: Int, annotationIndex: Int): File {
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val annotations = document.getPage(pageIndex).annotations
+            require(annotationIndex in annotations.indices) { "Annotation not found." }
+            val annotation = annotations[annotationIndex]
+            require(!annotation.isReadOnly) { "This annotation is read-only." }
+            annotations.removeAt(annotationIndex)
+            return saveEdited(document, "annotation_deleted")
+        } finally { document.close() }
+    }
+
     fun pageCount(uri: Uri): Int {
         val input = if (uri.scheme == "file") {
             File(uri.path ?: error("Invalid draft PDF path.")).inputStream()
