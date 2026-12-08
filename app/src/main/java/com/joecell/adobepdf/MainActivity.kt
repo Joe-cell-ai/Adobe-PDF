@@ -138,6 +138,12 @@ private fun PdfHome() {
     var embeddedImageName by remember { mutableStateOf("") }
     var embeddedImageItems by remember { mutableStateOf<List<PdfEmbeddedImageInfo>>(emptyList()) }
     var showEmbeddedImageDialog by remember { mutableStateOf(false) }
+    var showEmbeddedImageTransformDialog by remember { mutableStateOf(false) }
+    var embeddedImageOccurrence by remember { mutableIntStateOf(0) }
+    var embeddedImageLeft by remember { mutableStateOf("10") }
+    var embeddedImageTop by remember { mutableStateOf("10") }
+    var embeddedImageWidth by remember { mutableStateOf("40") }
+    var embeddedImageHeight by remember { mutableStateOf("30") }
     var showNoteDialog by remember { mutableStateOf(false) }
     var noteText by remember { mutableStateOf("") }
     var showLinkDialog by remember { mutableStateOf(false) }
@@ -1540,21 +1546,70 @@ private fun PdfHome() {
                 }
                 Text("Choose an image object already used on page ${imagePage.toIntOrNull() ?: 1}. Replacement preserves its existing PDF placement and size.", color = Color.Gray, fontSize = 12.sp)
                 embeddedImageItems.forEach { item ->
-                    OutlinedButton(onClick = {
-                        embeddedImageName = item.resourceName
-                        replaceEmbeddedImage = true
-                        showEmbeddedImageDialog = false
-                        pickImage.launch("image/*")
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Text("Image ${item.resourceName}", fontWeight = FontWeight.SemiBold)
+                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF7F8FA))) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Image ${item.resourceName} · use ${item.occurrence + 1}", fontWeight = FontWeight.SemiBold)
                             Text("${item.width} × ${item.height} px", color = Color.Gray, fontSize = 11.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    embeddedImageName = item.resourceName
+                                    replaceEmbeddedImage = true
+                                    embeddedImageOccurrence = item.occurrence
+                                    showEmbeddedImageDialog = false
+                                    pickImage.launch("image/*")
+                                }) { Text("Replace") }
+                                TextButton(onClick = {
+                                    embeddedImageName = item.resourceName
+                                    embeddedImageOccurrence = item.occurrence
+                                    showEmbeddedImageDialog = false
+                                    showEmbeddedImageTransformDialog = true
+                                }) { Text("Move / resize") }
+                            }
                         }
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClick = { showEmbeddedImageDialog = false }) { Text("Cancel") } }
+    )
+
+    if (showEmbeddedImageTransformDialog) AlertDialog(
+        onDismissRequest = { showEmbeddedImageTransformDialog = false },
+        title = { Text("Move or resize embedded image") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Set the new rectangle on page ${imagePage}. This changes the image's original PDF transformation matrix; rotated or skewed images are rejected.", color = Color.Gray, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = embeddedImageLeft, onValueChange = { embeddedImageLeft = it }, label = { Text("Left %") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = embeddedImageTop, onValueChange = { embeddedImageTop = it }, label = { Text("Top %") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = embeddedImageWidth, onValueChange = { embeddedImageWidth = it }, label = { Text("Width %") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = embeddedImageHeight, onValueChange = { embeddedImageHeight = it }, label = { Text("Height %") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+            }
+        },
+        confirmButton = {
+            val values = listOf(embeddedImageLeft, embeddedImageTop, embeddedImageWidth, embeddedImageHeight).map { it.toFloatOrNull() }
+            val valid = values.all { it != null && it.isFinite() } &&
+                (values[0] ?: -1f) >= 0f && (values[1] ?: -1f) >= 0f &&
+                (values[2] ?: 0f) > 0f && (values[3] ?: 0f) > 0f &&
+                (values[0] ?: 1f) + (values[2] ?: 1f) <= 100f &&
+                (values[1] ?: 1f) + (values[3] ?: 1f) <= 100f
+            TextButton(enabled = !busy && valid, onClick = {
+                val docUri = activeUri
+                if (docUri != null) {
+                    showEmbeddedImageTransformDialog = false
+                    runOperation("Moving/resizing embedded image") {
+                        engine.transformEmbeddedImage(docUri, (imagePage.toIntOrNull() ?: 1) - 1,
+                            embeddedImageName, embeddedImageOccurrence,
+                            (values[0] ?: 0f) / 100f, (values[1] ?: 0f) / 100f,
+                            (values[2] ?: 0f) / 100f, (values[3] ?: 0f) / 100f)
+                    }
+                }
+            }) { Text("Apply") }
+        },
+        dismissButton = { TextButton(onClick = { showEmbeddedImageTransformDialog = false }) { Text("Cancel") } }
     )
 
     if (showTextSelectionDialog) AlertDialog(
