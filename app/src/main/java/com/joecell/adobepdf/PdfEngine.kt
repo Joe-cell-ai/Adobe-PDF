@@ -743,6 +743,92 @@ class PdfEngine(private val context: Context) {
     }
 
     /**
+     * Replace the visible contents of a page region with new text.
+     * The page is rasterized so covered source glyphs are not left extractable.
+     * This is a visual replacement workflow, not editable native PDF text; pages in
+     * the output are flattened to images and lose selectable text and vector objects.
+     */
+    fun replaceTextRegion(
+        uri: Uri, pageIndex: Int, left: Float, top: Float, width: Float, height: Float,
+        replacement: String, fontSize: Float = 14f
+    ): File {
+        require(replacement.isNotBlank()) { "Enter replacement text." }
+        PdfEditorValidation.requireNormalizedRectangle(left, top, width, height)
+        require(fontSize.isFinite() && fontSize in 6f..72f) { "Font size must be between 6 and 72 points." }
+        val source = openDocument(uri)
+        val descriptor = openPdfFileDescriptor(uri)
+            ?: run { source.close(); error("Cannot open PDF for text replacement.") }
+        val result = PDDocument()
+        try {
+            require(pageIndex in 0 until source.numberOfPages) { "Page not found." }
+            android.graphics.pdf.PdfRenderer(descriptor).use { renderer ->
+                require(renderer.pageCount == source.numberOfPages) { "PDF page count changed while opening." }
+                for (index in 0 until renderer.pageCount) {
+                    renderer.openPage(index).use { rendered ->
+                        val scale = minOf(1.5f, 1800f / maxOf(rendered.width, rendered.height))
+                        val bitmap = Bitmap.createBitmap(
+                            (rendered.width * scale).toInt().coerceAtLeast(1),
+                            (rendered.height * scale).toInt().coerceAtLeast(1),
+                            Bitmap.Config.ARGB_8888
+                        )
+                        try {
+                            bitmap.eraseColor(android.graphics.Color.WHITE)
+                            rendered.render(bitmap, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                            if (index == pageIndex) {
+                                val canvas = android.graphics.Canvas(bitmap)
+                                val x = left * bitmap.width
+                                val y = top * bitmap.height
+                                val regionWidth = width * bitmap.width
+                                val regionHeight = height * bitmap.height
+                                val white = android.graphics.Paint().apply {
+                                    color = android.graphics.Color.WHITE
+                                    style = android.graphics.Paint.Style.FILL
+                                }
+                                canvas.drawRect(x, y, x + regionWidth, y + regionHeight, white)
+                                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                    color = android.graphics.Color.BLACK
+                                    textSize = (fontSize * bitmap.height / rendered.height).coerceIn(6f, 180f)
+                                    typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+                                }
+                                val lines = replacement.take(1000).split('\\n')
+                                val lineHeight = paint.fontSpacing
+                                var baseline = y + paint.textSize
+                                lines.take(12).forEach { line ->
+                                    if (baseline <= y + regionHeight) {
+                                        val fitted = android.text.TextUtils.ellipsize(
+                                            line, android.text.TextPaint(paint), regionWidth.coerceAtLeast(1f),
+                                            android.text.TextUtils.TruncateAt.END
+                                        ).toString()
+                                        canvas.drawText(fitted, x + 2f, baseline, paint)
+                                    }
+                                    baseline += lineHeight
+                                }
+                            }
+                            val bytes = ByteArrayOutputStream().use { out ->
+                                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                                out.toByteArray()
+                            }
+                            val sourcePage = source.getPage(index)
+                            val sourceBox = sourcePage.mediaBox
+                            val pageWidth = if (sourcePage.rotation % 180 != 0) sourceBox.height else sourceBox.width
+                            val pageHeight = if (sourcePage.rotation % 180 != 0) sourceBox.width else sourceBox.height
+                            val page = PDPage(PDRectangle(pageWidth, pageHeight))
+                            result.addPage(page)
+                            val image = PDImageXObject.createFromByteArray(result, bytes, "text_replaced_page_${index + 1}")
+                            PDPageContentStream(result, page).use { it.drawImage(image, 0f, 0f, pageWidth, pageHeight) }
+                        } finally { bitmap.recycle() }
+                    }
+                }
+            }
+            return saveEdited(result, "text_replaced")
+        } finally {
+            result.close()
+            source.close()
+            descriptor.close()
+        }
+    }
+
+    /**
      * Visually cover a normalized page region with white, matching Sejda's Whiteout tool.
      * This is not secure redaction: underlying PDF objects may remain extractable.
      */
