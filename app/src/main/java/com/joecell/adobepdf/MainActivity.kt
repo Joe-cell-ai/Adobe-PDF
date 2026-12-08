@@ -179,6 +179,7 @@ private fun PdfHome() {
     var showTextSelectionDialog by remember { mutableStateOf(false) }
     var selectedPageText by remember { mutableStateOf("") }
     var selectedPageIndex by remember { mutableIntStateOf(0) }
+    var selectedPageNumber by remember { mutableStateOf("1") }
     var selectedTextValue by remember { mutableStateOf(TextFieldValue("")) }
     var markupType by remember { mutableStateOf("Underline") }
     var markupPage by remember { mutableStateOf("1") }
@@ -625,7 +626,7 @@ private fun PdfHome() {
                             AcrobatBottomTool("Select text", Icons.Default.TextFields, activeBottomTool == "Select text") {
                                 activeBottomTool = "Select text"
                                 val docUri = activeUri ?: uri
-                                selectedPageIndex = 0
+                                selectedPageIndex = (selectedPageNumber.toIntOrNull() ?: 1) - 1
                                 scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { engine.getPageText(docUri, selectedPageIndex).text } }
                                         .onSuccess { text -> selectedPageText = text; selectedTextValue = TextFieldValue(text); showTextSelectionDialog = true }
@@ -1488,6 +1489,19 @@ private fun PdfHome() {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Select a sentence or phrase below. The actions apply to the selected text in the PDF.", color = Color.Gray, fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = selectedPageNumber, onValueChange = { selectedPageNumber = it },
+                        label = { Text("Page") }, modifier = Modifier.weight(1f), singleLine = true)
+                    TextButton(enabled = !busy, onClick = {
+                        val targetPage = (selectedPageNumber.toIntOrNull() ?: 0) - 1
+                        val docUri = activeUri
+                        if (docUri != null && targetPage in 0 until pageCount) scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { engine.getPageText(docUri, targetPage).text } }
+                                .onSuccess { text -> selectedPageIndex = targetPage; selectedPageText = text; selectedTextValue = TextFieldValue(text) }
+                                .onFailure { message = it.message ?: "Could not extract selectable text from this page." }
+                        } else message = "Enter a page number between 1 and $pageCount."
+                    }) { Text("Load page") }
+                }
                 OutlinedTextField(
                     value = selectedTextValue,
                     onValueChange = { selectedTextValue = it },
