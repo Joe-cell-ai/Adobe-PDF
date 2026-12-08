@@ -157,6 +157,13 @@ private fun PdfHome() {
     var showDrawnSignatureDialog by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var documentMenuExpanded by remember { mutableStateOf(false) }
+    var showAiAssistant by remember { mutableStateOf(false) }
+    var showDocumentSearch by remember { mutableStateOf(false) }
+    var documentSearchQuery by remember { mutableStateOf("") }
+    var activeBottomTool by remember { mutableStateOf("Edit PDF") }
+    var showMoreTools by remember { mutableStateOf(false) }
+    var soundMuted by remember { mutableStateOf(true) }
+    var showLiquidModeInfo by remember { mutableStateOf(false) }
 
     val pageOrder = remember { mutableStateListOf<Int>() }
     val selectedPages = remember { mutableStateListOf<Int>() }
@@ -332,22 +339,14 @@ private fun PdfHome() {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
+                title = { if (screen != PdfScreen.VIEWER) {
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            if (screen == PdfScreen.HOME) "Acrobat"
-                            else activeUri?.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-                                ?: if (screen == PdfScreen.ORGANIZER) "Organize pages" else "PDF document",
-                            fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 16.sp, maxLines = 1
-                        )
-                        Text(
-                            if (screen == PdfScreen.HOME) "PDF tools and documents"
-                            else if (screen == PdfScreen.VIEWER) "PDF · $pageCount pages"
-                            else "Select, reorder and manage pages",
-                            fontSize = 11.sp, color = Color(0xFF666666), maxLines = 1
-                        )
+                        Text(if (screen == PdfScreen.HOME) "Acrobat" else activeUri?.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "Organize pages",
+                            fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 16.sp, maxLines = 1)
+                        Text(if (screen == PdfScreen.HOME) "PDF tools and documents" else "Select, reorder and manage pages",
+                            fontSize = 11.sp, color = Color(0xFF666666), maxLines = 1)
                     }
-                },
+                } },
                 navigationIcon = {
                     if (screen != PdfScreen.HOME) IconButton(onClick = { screen = if (screen == PdfScreen.ORGANIZER) PdfScreen.VIEWER else PdfScreen.HOME }) {
                         Icon(Icons.Default.ArrowBack, "Back", tint = Ink)
@@ -355,23 +354,34 @@ private fun PdfHome() {
                 },
                 actions = {
                     if (screen == PdfScreen.VIEWER && activeUri != null) {
-                        IconButton(onClick = { screen = PdfScreen.ORGANIZER }) { Icon(Icons.Default.GridView, "Organize pages", tint = Ink) }
-                        IconButton(onClick = { showHistoryDialog = true }) { Icon(Icons.Default.History, "Edit history", tint = Ink) }
-                        Box {
-                            IconButton(onClick = { documentMenuExpanded = true }) { Icon(Icons.Default.MoreVert, "Document options", tint = Ink) }
-                            DropdownMenu(expanded = documentMenuExpanded, onDismissRequest = { documentMenuExpanded = false }) {
-                                DropdownMenuItem(text = { Text("Document properties") }, leadingIcon = { Icon(Icons.Default.Info, null) },
-                                    onClick = { documentMenuExpanded = false; showMetadataDialog = true })
-                                DropdownMenuItem(text = { Text("Crop pages") }, leadingIcon = { Icon(Icons.Default.Crop, null) },
-                                    onClick = { documentMenuExpanded = false; showCropDialog = true })
-                                DropdownMenuItem(text = { Text("Protect PDF") }, leadingIcon = { Icon(Icons.Default.Lock, null) },
-                                    onClick = { documentMenuExpanded = false; showProtectDialog = true })
-                                DropdownMenuItem(text = { Text("Unlock PDF") }, leadingIcon = { Icon(Icons.Default.LockOpen, null) },
-                                    onClick = { documentMenuExpanded = false; showUnlockDialog = true })
-                                if (output != null) {
-                                    DropdownMenuItem(text = { Text("Save a copy") }, leadingIcon = { Icon(Icons.Default.SaveAlt, null) },
-                                        onClick = { documentMenuExpanded = false; saveFile.launch(output!!.name) })
+                        IconButton(onClick = { soundMuted = !soundMuted }) { Icon(if (soundMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, "Toggle read aloud", tint = Ink) }
+                        IconButton(onClick = { showAiAssistant = true }) { Icon(Icons.Default.AutoAwesome, "AI Assistant", tint = Color(0xFFE13B75)) }
+                        IconButton(onClick = { showLiquidModeInfo = true }) { Icon(Icons.Default.WaterDrop, "Liquid Mode", tint = Ink) }
+                        IconButton(onClick = { showDocumentSearch = true }) { Icon(Icons.Default.Search, "Search in PDF", tint = Ink) }
+                        IconButton(onClick = {
+                            runCatching {
+                                val documentUri = activeUri
+                                if (documentUri == null) {
+                                    message = "Open a PDF before sharing."
+                                } else {
+                                    val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "application/pdf"
+                                        putExtra(android.content.Intent.EXTRA_STREAM, documentUri)
+                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Share PDF"))
                                 }
+                            }.onFailure { message = it.message ?: "Unable to share this PDF." }
+                        }) { Icon(Icons.Default.Share, "Share PDF", tint = Ink) }
+                        Box {
+                            IconButton(onClick = { documentMenuExpanded = true }) { Icon(Icons.Default.MoreVert, "More", tint = Ink) }
+                            DropdownMenu(expanded = documentMenuExpanded, onDismissRequest = { documentMenuExpanded = false }) {
+                                DropdownMenuItem(text = { Text("AI Assistant") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null) }, onClick = { documentMenuExpanded = false; showAiAssistant = true })
+                                DropdownMenuItem(text = { Text("Organize pages") }, leadingIcon = { Icon(Icons.Default.GridView, null) }, onClick = { documentMenuExpanded = false; screen = PdfScreen.ORGANIZER })
+                                DropdownMenuItem(text = { Text("Document properties") }, leadingIcon = { Icon(Icons.Default.Info, null) }, onClick = { documentMenuExpanded = false; showMetadataDialog = true })
+                                DropdownMenuItem(text = { Text("Crop pages") }, leadingIcon = { Icon(Icons.Default.Crop, null) }, onClick = { documentMenuExpanded = false; showCropDialog = true })
+                                DropdownMenuItem(text = { Text("Protect PDF") }, leadingIcon = { Icon(Icons.Default.Lock, null) }, onClick = { documentMenuExpanded = false; showProtectDialog = true })
+                                if (output != null) DropdownMenuItem(text = { Text("Save a copy") }, leadingIcon = { Icon(Icons.Default.SaveAlt, null) }, onClick = { documentMenuExpanded = false; saveFile.launch(output!!.name) })
                             }
                         }
                     }
@@ -476,126 +486,24 @@ private fun PdfHome() {
             PdfScreen.VIEWER -> {
                 val uri = activeUri
                 if (uri == null) Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { Text("Open a PDF to view it.") }
-                else Column(Modifier.fillMaxSize().padding(padding)) {
+                else Column(Modifier.fillMaxSize().padding(padding).background(Color(0xFFF1F1F1))) {
                     var zoom by remember(uri) { mutableFloatStateOf(1f) }
                     var pan by remember(uri) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                    Surface(color = Color.White, shadowElevation = 1.dp) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Surface(color = Color.White) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
                                 Text("$pageCount pages", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 Text("Viewing at ${(zoom * 100).toInt()}%", color = Color(0xFF777777), fontSize = 11.sp)
                             }
-                            IconButton(onClick = { zoom = (zoom / 1.25f).coerceAtLeast(0.5f); if (zoom <= 1.001f) pan = androidx.compose.ui.geometry.Offset.Zero }, enabled = zoom > 1.001f) { Icon(Icons.Default.Remove, "Zoom out", tint = Ink) }
+                            IconButton(onClick = { zoom = (zoom / 1.25f).coerceAtLeast(0.5f); if (zoom <= 1.001f) pan = androidx.compose.ui.geometry.Offset.Zero }, enabled = zoom > 0.5f) { Icon(Icons.Default.Remove, "Zoom out", tint = Ink) }
                             IconButton(onClick = { zoom = (zoom * 1.25f).coerceAtMost(5f) }) { Icon(Icons.Default.Add, "Zoom in", tint = Ink) }
-                            TextButton(onClick = { zoom = 1f; pan = androidx.compose.ui.geometry.Offset.Zero }) { Text("Fit", color = Accent) }
+                            TextButton(onClick = { zoom = 1f; pan = androidx.compose.ui.geometry.Offset.Zero }) { Text("Fit", color = Accent, fontWeight = FontWeight.SemiBold) }
                         }
                     }
-                    Surface(color = Color.White) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    var activeToolCategory by remember(uri) { mutableStateOf("Edit") }
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf("Edit", "Comment", "Fill & Sign", "Organize", "More").forEach { category ->
-                            FilterChip(
-                                selected = activeToolCategory == category,
-                                onClick = { activeToolCategory = category },
-                                label = { Text(category) },
-                                leadingIcon = {
-                                    Icon(
-                                        when (category) {
-                                            "Edit" -> Icons.Default.Edit
-                                            "Comment" -> Icons.Default.Comment
-                                            "Fill & Sign" -> Icons.Default.Draw
-                                            "Organize" -> Icons.Default.GridView
-                                            else -> Icons.Default.MoreHoriz
-                                        }, null, modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            )
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        when (activeToolCategory) {
-                            "Edit" -> {
-                                AcrobatToolChip("Add text", Icons.Default.TextFields) { showTextDialog = true }
-                                AcrobatToolChip("Add image", Icons.Default.AddPhotoAlternate) { showImagePlacementDialog = true }
-                                AcrobatToolChip("Position text", Icons.Default.OpenWith) { showPositionDialog = true }
-                                AcrobatToolChip("Redact", Icons.Default.Block) { showRedactDialog = true }
-                                AcrobatToolChip("Crop", Icons.Default.Crop) { showCropDialog = true }
-                            }
-                            "Comment" -> {
-                                AcrobatToolChip("Highlight", Icons.Default.Highlight) { showHighlightDialog = true }
-                                AcrobatToolChip("Note", Icons.Default.Comment) { showNoteDialog = true }
-                                AcrobatToolChip("Link", Icons.Default.Link) { showLinkDialog = true }
-                                AcrobatToolChip("Edit annotation", Icons.Default.Tune) {
-                                    scope.launch {
-                                        busy = true
-                                        try {
-                                            annotationItems = withContext(Dispatchers.IO) { engine.listPageAnnotations(uri, 0) }
-                                            if (annotationItems.isEmpty()) message = "No editable annotations were found on page 1."
-                                            else {
-                                                annotationIndex = 0
-                                                val item = annotationItems.first()
-                                                annotationX = item.x.toString()
-                                                annotationY = item.y.toString()
-                                                annotationWidth = item.width.toString()
-                                                annotationHeight = item.height.toString()
-                                                showAnnotationDialog = true
-                                            }
-                                        } catch (e: Exception) { message = e.message ?: "Could not inspect annotations." }
-                                        finally { busy = false }
-                                    }
-                                }
-                            }
-                            "Fill & Sign" -> {
-                                AcrobatToolChip("Add signature", Icons.Default.Draw) { showSignatureDialog = true }
-                                AcrobatToolChip("Draw signature", Icons.Default.Draw) { signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
-                                AcrobatToolChip("Fill form", Icons.Default.EditNote) {
-                                    scope.launch {
-                                        busy = true
-                                        try {
-                                            formFieldNames = withContext(Dispatchers.IO) { engine.listFormFields(uri) }
-                                            formFieldName = formFieldNames.firstOrNull().orEmpty()
-                                            formFieldValue = ""
-                                            showFormDialog = true
-                                            if (formFieldNames.isEmpty()) message = "This PDF does not contain editable AcroForm fields."
-                                        } catch (e: Exception) { message = e.message ?: "Could not inspect form fields." }
-                                        finally { busy = false }
-                                    }
-                                }
-                            }
-                            "Organize" -> {
-                                AcrobatToolChip("Organize pages", Icons.Default.GridView) { screen = PdfScreen.ORGANIZER }
-                                AcrobatToolChip("Merge PDFs", Icons.Default.MergeType) { pickManyForMerge.launch(arrayOf("application/pdf")) }
-                                AcrobatToolChip("Extract pages", Icons.Default.ContentCut) {
-                                    runOperation("Extracting first page") { engine.extractPages(uri, listOf(0)) }
-                                }
-                            }
-                            else -> {
-                                AcrobatToolChip("Undo", Icons.Default.Undo) { undoEdit() }
-                                AcrobatToolChip("Redo", Icons.Default.Redo) { redoEdit() }
-                                AcrobatToolChip("History", Icons.Default.History) { showHistoryDialog = true }
-                                AcrobatToolChip("OCR", Icons.Default.Search) { runOperation("Creating searchable PDF") { engine.createSearchablePdf(uri) } }
-                                AcrobatToolChip("Export images", Icons.Default.Image) {
-                                    exportLastPage = pageCount.coerceAtLeast(1).toString()
-                                    showImageExportDialog = true
-                                }
-                                AcrobatToolChip("Metadata", Icons.Default.Info) { showMetadataDialog = true }
-                                AcrobatToolChip("Protect", Icons.Default.Lock) { showProtectDialog = true }
-                                AcrobatToolChip("Unlock", Icons.Default.LockOpen) { showUnlockDialog = true }
-                            }
-                        }
-                    }
-                    }
-                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
                         userScrollEnabled = zoom <= 1.001f,
-                        modifier = Modifier.weight(1f).fillMaxWidth()
+                        modifier = Modifier.fillMaxSize()
                             .pointerInput(Unit) {
                                 detectTransformGestures { centroid, panChange, zoomChange, _ ->
                                     val previousZoom = zoom
@@ -615,39 +523,76 @@ private fun PdfHome() {
                                     val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
                                     val focalOffset = tap - center
                                     val ratio = nextZoom / previousZoom
-                                    pan = if (nextZoom <= 1.001f) androidx.compose.ui.geometry.Offset.Zero
-                                        else (pan - focalOffset) * ratio + focalOffset
+                                    pan = if (nextZoom <= 1.001f) androidx.compose.ui.geometry.Offset.Zero else (pan - focalOffset) * ratio + focalOffset
                                     zoom = nextZoom
                                 })
                             }
-                            .graphicsLayer {
-                                scaleX = zoom
-                                scaleY = zoom
-                                translationX = pan.x
-                                translationY = pan.y
-                            },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y },
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
                         itemsIndexed((0 until pageCount).toList()) { index, _ ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                PdfPagePreview(uri, index, 1400, Modifier.fillMaxWidth())
-                                Text("Page ${index + 1}", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                                PdfPagePreview(uri, index, 1600, Modifier.fillMaxWidth())
+                                Text("Page ${index + 1}", color = Color(0xFF888888), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                             }
                         }
                     }
+                    FloatingActionButton(
+                        onClick = { showAiAssistant = true },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp),
+                        containerColor = Color(0xFFD52A80),
+                        contentColor = Color.White
+                    ) { Icon(Icons.Default.AutoAwesome, contentDescription = "AI Assistant") }
+                    }
                     if (busy || output != null || message != "Your documents stay on this device during processing.") {
-                        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(color = Color.White) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(if (output != null) "Editor result · ready to save" else "Editor status", color = Ink, fontWeight = FontWeight.SemiBold)
-                                    Text(message, color = Color.Gray, fontSize = 11.sp, maxLines = 2)
+                                    Text(if (output != null) "Editor result · ready to save" else "Editor status", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    Text(message, color = Color.Gray, fontSize = 10.sp, maxLines = 1)
                                 }
-                                if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                 if (output != null) TextButton(onClick = { saveFile.launch(output!!.name) }) { Icon(Icons.Default.SaveAlt, null); Text("Save") }
                             }
                         }
                     }
+                    Surface(color = Color.White, shadowElevation = 10.dp) {
+                        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 2.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                            AcrobatBottomTool("Edit PDF", Icons.Default.Edit, activeBottomTool == "Edit PDF") { activeBottomTool = "Edit PDF"; showMoreTools = true }
+                            AcrobatBottomTool("Comment", Icons.Default.Comment, activeBottomTool == "Comment") { activeBottomTool = "Comment"; showNoteDialog = true }
+                            AcrobatBottomTool("Highlight", Icons.Default.Highlight, activeBottomTool == "Highlight") { activeBottomTool = "Highlight"; showHighlightDialog = true }
+                            AcrobatBottomTool("Draw", Icons.Default.Draw, activeBottomTool == "Draw") { activeBottomTool = "Draw"; signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
+                            AcrobatBottomTool("Fill & Sign", Icons.Default.EditNote, activeBottomTool == "Fill & Sign") { activeBottomTool = "Fill & Sign"; showSignatureDialog = true }
+                            AcrobatBottomTool("More tools", Icons.Default.Dashboard, activeBottomTool == "More tools") { activeBottomTool = "More tools"; showMoreTools = true }
+                        }
+                    }
+                    if (showMoreTools) AlertDialog(
+                        onDismissRequest = { showMoreTools = false },
+                        title = { Text("More tools") },
+                        text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("Organize pages", "Add text", "Add image", "Position text", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
+                                TextButton(onClick = {
+                                    showMoreTools = false
+                                    when (item) {
+                                        "Organize pages" -> screen = PdfScreen.ORGANIZER
+                                        "Add text" -> showTextDialog = true
+                                        "Add image" -> showImagePlacementDialog = true
+                                        "Position text" -> showPositionDialog = true
+                                        "Redact" -> showRedactDialog = true
+                                        "Crop" -> showCropDialog = true
+                                        "Merge PDFs" -> pickManyForMerge.launch(arrayOf("application/pdf"))
+                                        "OCR" -> runOperation("Creating searchable PDF") { engine.createSearchablePdf(uri) }
+                                        "Export images" -> { exportLastPage = pageCount.coerceAtLeast(1).toString(); showImageExportDialog = true }
+                                        "Protect PDF" -> showProtectDialog = true
+                                        "Document properties" -> showMetadataDialog = true
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text(item, modifier = Modifier.fillMaxWidth()) }
+                            }
+                        } },
+                        confirmButton = { TextButton(onClick = { showMoreTools = false }) { Text("Close") } }
+                    )
                 }
             }
 
@@ -727,6 +672,47 @@ private fun PdfHome() {
             }
         }
     }
+    if (showAiAssistant) AlertDialog(
+        onDismissRequest = { showAiAssistant = false },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.AutoAwesome, null, tint = Color(0xFFD52A80))
+                Text("AI Assistant")
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Work with this PDF using an AI assistant.", color = Ink)
+                listOf("Summarize this document", "Explain the key points", "Find important dates and names").forEach { prompt ->
+                    OutlinedButton(onClick = { documentSearchQuery = prompt }, modifier = Modifier.fillMaxWidth()) {
+                        Text(prompt, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                Text("AI answers are not enabled yet. A connected AI service is required before the assistant can read and answer questions about your document.", color = Color(0xFF777777), fontSize = 12.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { showAiAssistant = false }) { Text("Close") } }
+    )
+
+    if (showLiquidModeInfo) AlertDialog(
+        onDismissRequest = { showLiquidModeInfo = false },
+        title = { Text("Liquid Mode") },
+        text = { Text("Liquid Mode reflows PDF text for easier reading. This feature is not implemented in this app yet.") },
+        confirmButton = { TextButton(onClick = { showLiquidModeInfo = false }) { Text("Close") } }
+    )
+
+    if (showDocumentSearch) AlertDialog(
+        onDismissRequest = { showDocumentSearch = false },
+        title = { Text("Search in PDF") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = documentSearchQuery, onValueChange = { documentSearchQuery = it }, label = { Text("Find in document") }, singleLine = true)
+                Text("Text search requires a searchable PDF. OCR can make scanned pages searchable.", color = Color.Gray, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { showDocumentSearch = false }) { Text("Close") } }
+    )
+
     if (showHistoryDialog) AlertDialog(
         onDismissRequest = { showHistoryDialog = false },
         title = { Text("Editing history") },
@@ -1219,5 +1205,15 @@ private fun ToolCard(title: String, description: String, icon: androidx.compose.
             Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.SemiBold, color = Ink); Text(description, color = Color.Gray, fontSize = 12.sp) }
             IconButton(onClick = action, enabled = !disabled) { Icon(Icons.Default.ChevronRight, "Open tool", tint = if (disabled) Color.LightGray else Accent) }
         }
+    }
+}
+
+
+@Composable
+private fun AcrobatBottomTool(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, onClick: () -> Unit) {
+    Column(Modifier.widthIn(min = 52.dp).clickable(onClick = onClick).padding(horizontal = 3.dp, vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(icon, contentDescription = label, tint = if (selected) Color(0xFFD52A31) else Color(0xFF242424), modifier = Modifier.size(25.dp))
+        Text(label, color = if (selected) Color(0xFFD52A31) else Color(0xFF242424), fontSize = 9.sp, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
