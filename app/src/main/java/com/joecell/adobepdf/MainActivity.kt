@@ -101,6 +101,7 @@ private fun PdfHome() {
     var message by remember { mutableStateOf("Your documents stay on this device during processing.") }
     var busy by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf<File?>(null) }
+    var extractedImageOutput by remember { mutableStateOf<File?>(null) }
     var compressionQuality by remember { mutableFloatStateOf(68f) }
     var showCompressionDialog by remember { mutableStateOf(false) }
     var showImageExportDialog by remember { mutableStateOf(false) }
@@ -267,6 +268,12 @@ private fun PdfHome() {
         if (uri != null && file != null) runCatching { engine.savePdfToUri(file, context.contentResolver, uri) }
             .onSuccess { verification -> message = "Saved and reopened successfully · ${verification.pageCount} pages · ${verification.byteCount} bytes. Original PDF is unchanged." }
             .onFailure { message = it.message ?: "Save failed." }
+    }
+    val saveImageFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val file = extractedImageOutput
+        if (uri != null && file != null) runCatching { engine.saveToUri(file, context.contentResolver, uri) }
+            .onSuccess { message = "Embedded image exported successfully." }
+            .onFailure { message = it.message ?: "Image export failed." }
     }
 
     LaunchedEffect(activeUri) {
@@ -1550,7 +1557,7 @@ private fun PdfHome() {
                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Image ${item.resourceName} · use ${item.occurrence + 1}", fontWeight = FontWeight.SemiBold)
                             Text("${item.width} × ${item.height} px", color = Color.Gray, fontSize = 11.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 TextButton(onClick = {
                                     embeddedImageName = item.resourceName
                                     replaceEmbeddedImage = true
@@ -1564,6 +1571,15 @@ private fun PdfHome() {
                                     showEmbeddedImageDialog = false
                                     showEmbeddedImageTransformDialog = true
                                 }) { Text("Move / resize") }
+                                TextButton(onClick = {
+                                    val docUri = activeUri
+                                    val targetPage = (imagePage.toIntOrNull() ?: 1) - 1
+                                    if (docUri != null) scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { engine.extractEmbeddedImage(docUri, targetPage, item.resourceName) } }
+                                            .onSuccess { file -> extractedImageOutput = file; saveImageFile.launch(file.name) }
+                                            .onFailure { message = it.message ?: "Could not export embedded image." }
+                                    }
+                                }) { Text("Export") }
                             }
                         }
                     }
