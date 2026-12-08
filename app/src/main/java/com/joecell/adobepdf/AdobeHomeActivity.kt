@@ -97,6 +97,10 @@ private fun rememberHomeDocument(context: Context, uri: Uri, current: List<PdfHo
 class AdobeHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val nightMode = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        window.statusBarColor = if (nightMode) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (nightMode) 0 else android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         setContent { MaterialTheme(colorScheme = lightColorScheme(primary = AdobeBlue, background = Color(0xFFF7F7F7))) {
             AdobeHomeRoot(onOpenWorkspace = { openWorkspace() }, onOpenPdf = { uri -> openPdf(uri) })
         } }
