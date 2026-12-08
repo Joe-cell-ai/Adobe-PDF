@@ -745,7 +745,12 @@ private fun PdfHome() {
                                             when (label) {
                                                 "Add text" -> showTextDialog = true
                                                 "Replace existing text" -> { replaceTextPage = "1"; showTextReplaceDialog = true }
-                                                "Edit existing text object" -> { existingTextPage = "1"; existingTextOriginal = ""; existingTextReplacement = ""; showTextObjectEditDialog = true }
+                                                "Edit existing text object" -> {
+                                                    existingTextPage = if (selectedPdfTextPage >= 0) (selectedPdfTextPage + 1).toString() else "1"
+                                                    existingTextOriginal = selectedPdfText
+                                                    existingTextReplacement = ""
+                                                    showTextObjectEditDialog = true
+                                                }
                                                 "Add image" -> showImagePlacementDialog = true
                                                 "Replace image region" -> { replaceImageArea = true; showImagePlacementDialog = true }
                                                 "Replace embedded image" -> {
