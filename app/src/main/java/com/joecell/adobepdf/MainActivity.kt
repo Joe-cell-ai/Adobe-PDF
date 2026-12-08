@@ -578,6 +578,7 @@ private fun PdfHome() {
                             PdfPagePreview(uri, index, 2400, Modifier.fillMaxWidth())
                         }
                     }
+                    }
                     if (busy || output != null || message != "Your documents stay on this device during processing.") {
                         Surface(color = Color.White) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
