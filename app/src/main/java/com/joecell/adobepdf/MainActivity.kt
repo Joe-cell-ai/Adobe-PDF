@@ -662,6 +662,7 @@ private fun PdfHome() {
                                 TextButton(onClick = {
                                     clipboardManager.setText(AnnotatedString(selectedPdfText))
                                     message = "Selected PDF text copied."
+                                    textSelectionMode = false
                                     selectedPdfTextStart = -1
                                     selectedPdfTextEnd = -1
                                 }) { Icon(Icons.Default.ContentCopy, null); Text("Copy") }
