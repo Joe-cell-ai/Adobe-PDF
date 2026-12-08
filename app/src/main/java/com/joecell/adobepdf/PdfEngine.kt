@@ -42,6 +42,7 @@ data class PdfFormFieldInfo(val name: String, val type: String, val value: Strin
 data class PdfFormCapabilities(val hasAcroForm: Boolean, val hasXfaPacket: Boolean, val fields: List<PdfFormFieldInfo>)
 data class PdfAnnotationInfo(val index: Int, val subtype: String, val contents: String, val x: Float, val y: Float, val width: Float, val height: Float, val readOnly: Boolean)
 data class PdfPageText(val text: String, val pageIndex: Int)
+data class PdfEmbeddedImageInfo(val resourceName: String, val width: Int, val height: Int)
 
 /** Reopen a document and inspect its interactive form fields without mutating it. */
 /** Reopen verification result for a saved PDF draft. */
@@ -258,6 +259,39 @@ class PdfEngine(private val context: Context) {
                 }
             } finally { bitmap.recycle() }
             return saveEdited(document, "image")
+        } finally { document.close() }
+    }
+
+    /** List image XObjects directly referenced by a page's resources. */
+    fun listEmbeddedImages(uri: Uri, pageIndex: Int): List<PdfEmbeddedImageInfo> {
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val resources = document.getPage(pageIndex).resources ?: return emptyList()
+            return resources.xObjectNames.mapNotNull { name ->
+                val image = runCatching { resources.getXObject(name) as? PDImageXObject }.getOrNull() ?: return@mapNotNull null
+                PdfEmbeddedImageInfo(name.name, image.width, image.height)
+            }.distinctBy { it.resourceName }
+        } finally { document.close() }
+    }
+
+    /** Replace an existing page image XObject while preserving its original placement and transform. */
+    fun replaceEmbeddedImage(uri: Uri, imageUri: Uri, pageIndex: Int, resourceName: String): File {
+        require(resourceName.isNotBlank()) { "Choose an image in the PDF first." }
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val page = document.getPage(pageIndex)
+            val resources = page.resources ?: error("This page has no image resources.")
+            val key = COSName.getPDFName(resourceName)
+            require(resources.getXObject(key) is PDImageXObject) { "The selected image is no longer available on this page." }
+            val bitmap = context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it) }
+                ?: error("Cannot read the replacement image.")
+            try {
+                val replacement = LosslessFactory.createFromImage(document, bitmap)
+                resources.put(key, replacement)
+            } finally { bitmap.recycle() }
+            return saveEdited(document, "embedded_image_replaced")
         } finally { document.close() }
     }
 
