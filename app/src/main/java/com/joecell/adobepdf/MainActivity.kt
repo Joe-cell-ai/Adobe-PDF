@@ -169,6 +169,7 @@ private fun PdfHome() {
     var formFieldValue by remember { mutableStateOf("") }
     var annotationItems by remember { mutableStateOf<List<PdfAnnotationInfo>>(emptyList()) }
     var annotationIndex by remember { mutableIntStateOf(0) }
+    var annotationPage by remember { mutableStateOf("1") }
     var annotationX by remember { mutableStateOf("") }
     var annotationY by remember { mutableStateOf("") }
     var annotationWidth by remember { mutableStateOf("") }
@@ -584,7 +585,7 @@ private fun PdfHome() {
                         onDismissRequest = { showMoreTools = false },
                         title = { Text("More tools") },
                         text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("Organize pages", "Add text", "Add image", "Position text", "Whiteout", "Underline", "Strikethrough", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
+                            listOf("Organize pages", "Add text", "Add image", "Position text", "Edit annotations", "Whiteout", "Underline", "Strikethrough", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
                                 TextButton(onClick = {
                                     showMoreTools = false
                                     when (item) {
@@ -592,6 +593,27 @@ private fun PdfHome() {
                                         "Add text" -> showTextDialog = true
                                         "Add image" -> showImagePlacementDialog = true
                                         "Position text" -> showPositionDialog = true
+                                        "Edit annotations" -> {
+                                            annotationPage = "1"
+                                            annotationIndex = 0
+                                            scope.launch {
+                                                val docUri = activeUri ?: uri
+                                                runCatching { withContext(Dispatchers.IO) { engine.listPageAnnotations(docUri, 0) } }
+                                                    .onSuccess { items ->
+                                                        annotationItems = items
+                                                        if (items.isEmpty()) message = "No annotations found on page 1."
+                                                        else {
+                                                            val first = items.first()
+                                                            annotationX = first.x.toString()
+                                                            annotationY = first.y.toString()
+                                                            annotationWidth = first.width.toString()
+                                                            annotationHeight = first.height.toString()
+                                                            showAnnotationDialog = true
+                                                        }
+                                                    }
+                                                    .onFailure { message = it.message ?: "Could not load annotations." }
+                                            }
+                                        }
                                         "Redact" -> showRedactDialog = true
                                         "Crop" -> showCropDialog = true
                                         "Merge PDFs" -> pickManyForMerge.launch(arrayOf("application/pdf"))
@@ -1160,6 +1182,7 @@ private fun PdfHome() {
                         }
                     }
                 }
+                OutlinedTextField(value = annotationPage, onValueChange = { annotationPage = it }, label = { Text("Page number (reload using More tools)") }, singleLine = true)
                 OutlinedTextField(value = annotationX, onValueChange = { annotationX = it }, label = { Text("X (PDF points)") }, singleLine = true)
                 OutlinedTextField(value = annotationY, onValueChange = { annotationY = it }, label = { Text("Y (PDF points)") }, singleLine = true)
                 OutlinedTextField(value = annotationWidth, onValueChange = { annotationWidth = it }, label = { Text("Width (points)") }, singleLine = true)
@@ -1176,14 +1199,25 @@ private fun PdfHome() {
                     showAnnotationDialog = false
                     activeUri?.let { documentUri ->
                         runOperation("Updating annotation") {
-                            engine.transformAnnotation(documentUri, 0, selected!!.index,
+                            engine.transformAnnotation(documentUri, (annotationPage.toIntOrNull() ?: 1) - 1, selected!!.index,
                                 annotationX.toFloat(), annotationY.toFloat(), annotationWidth.toFloat(), annotationHeight.toFloat())
                         }
                     }
                 }
             ) { Text("Apply position") }
         },
-        dismissButton = { TextButton(onClick = { showAnnotationDialog = false }) { Text("Cancel") } }
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val selected = annotationItems.getOrNull(annotationIndex)
+                TextButton(enabled = selected != null && !selected.readOnly, onClick = {
+                    showAnnotationDialog = false
+                    activeUri?.let { documentUri -> runOperation("Deleting annotation") {
+                        engine.deleteAnnotation(documentUri, (annotationPage.toIntOrNull() ?: 1) - 1, selected!!.index)
+                    } }
+                }) { Text("Delete selected") }
+                TextButton(onClick = { showAnnotationDialog = false }) { Text("Cancel") }
+            }
+        }
     )
 
     if (showSignatureDialog) AlertDialog(
