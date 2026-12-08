@@ -12,6 +12,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.google.android.gms.tasks.Tasks
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.cos.COSFloat
 import com.tom_roush.pdfbox.cos.COSNumber
@@ -312,10 +313,24 @@ class PdfEngine(private val context: Context) {
                             replacements++
                         }
                     }
+                    "TJ" -> {
+                        val array = tokens.getOrNull(index - 1) as? COSArray ?: return@forEachIndexed
+                        val strings = (0 until array.size()).map { array.getObject(it) as? COSString }
+                        if (strings.all { it != null } && strings.filterNotNull().joinToString("") { it.getASCII() } == originalText) {
+                            val font = currentFont ?: error("The text run has no readable active font.")
+                            val oldWidth = font.getStringWidth(originalText)
+                            val newWidth = font.getStringWidth(replacementText)
+                            require(newWidth <= oldWidth + 0.01f) {
+                                "The replacement is wider than the existing text. Use shorter text to preserve the original layout."
+                            }
+                            tokens[index - 1] = COSArray().apply { add(COSString(font.encode(replacementText))) }
+                            replacements++
+                        }
+                    }
                 }
             }
             require(replacements == 1) {
-                if (replacements == 0) "That exact text is not stored as a single editable PDF text object on this page. It may use a TJ array, a form XObject, or an embedded encoding."
+                if (replacements == 0) "That exact text is not stored as a single editable PDF text object on this page. It may use a kerning TJ array, a form XObject, or an embedded encoding."
                 else "That text appears in more than one object. Select a more specific phrase."
             }
             val rewritten = PDStream(document)
