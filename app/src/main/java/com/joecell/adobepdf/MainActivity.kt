@@ -843,7 +843,7 @@ private fun PdfHome() {
                                         "Redact" -> showRedactDialog = true
                                         "Crop" -> showCropDialog = true
                                         "Merge PDFs" -> pickManyForMerge.launch(arrayOf("application/pdf"))
-                                        "OCR" -> runOperation("Creating searchable PDF") { engine.createSearchablePdf(uri) }
+                                        "OCR" -> runOperation("Creating searchable PDF") { engine.createSearchablePdf(activeUri ?: uri) }
                                         "Export images" -> { exportLastPage = pageCount.coerceAtLeast(1).toString(); showImageExportDialog = true }
                                         "Protect PDF" -> showProtectDialog = true
                                         "Document properties" -> showMetadataDialog = true
@@ -1062,7 +1062,7 @@ private fun PdfHome() {
             Text("Each page is rendered separately to limit memory use. The ZIP contains one JPEG per page.", color = Color.Gray, fontSize = 12.sp)
         } },
         confirmButton = { TextButton(enabled = !busy, onClick = {
-            val uri = selected.singleOrNull()
+            val uri = activeUri ?: selected.singleOrNull()
             val first = exportFirstPage.toIntOrNull() ?: 0
             val last = exportLastPage.toIntOrNull() ?: 0
             val quality = exportQuality.toIntOrNull() ?: 0
