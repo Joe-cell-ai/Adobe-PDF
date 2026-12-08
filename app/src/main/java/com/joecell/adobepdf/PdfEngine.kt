@@ -316,7 +316,7 @@ class PdfEngine(private val context: Context) {
             }
             val rewritten = PDStream(document)
             rewritten.createOutputStream().use { output -> ContentStreamWriter(output).writeTokens(tokens) }
-            page.contents = rewritten
+            page.setContents(rewritten)
             return saveEdited(document, "text_object_edited")
         } finally { document.close() }
     }
