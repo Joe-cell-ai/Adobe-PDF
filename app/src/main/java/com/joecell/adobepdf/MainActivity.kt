@@ -1920,6 +1920,19 @@ private fun PdfPagePreview(
                                     )
                                 )
                             }
+                            val startGlyph = layout.glyphs.firstOrNull { it.start <= start && it.end > start }
+                            val endGlyph = layout.glyphs.lastOrNull { it.start < end && it.end >= end }
+                            if (startGlyph != null && endGlyph != null) {
+                                val startX = startGlyph.x / layout.pageWidth * size.width
+                                val startY = (startGlyph.top + startGlyph.height) / layout.pageHeight * size.height
+                                val endX = (endGlyph.x + endGlyph.width) / layout.pageWidth * size.width
+                                val endY = (endGlyph.top + endGlyph.height) / layout.pageHeight * size.height
+                                val radius = 7.dp.toPx()
+                                drawLine(Color(0xFF2878F0), androidx.compose.ui.geometry.Offset(startX, startY - radius), androidx.compose.ui.geometry.Offset(startX, startY), 2.dp.toPx())
+                                drawCircle(Color(0xFF2878F0), radius, androidx.compose.ui.geometry.Offset(startX, startY + radius))
+                                drawLine(Color(0xFF2878F0), androidx.compose.ui.geometry.Offset(endX, endY - radius), androidx.compose.ui.geometry.Offset(endX, endY), 2.dp.toPx())
+                                drawCircle(Color(0xFF2878F0), radius, androidx.compose.ui.geometry.Offset(endX, endY + radius))
+                            }
                         }
                     }
                 }
