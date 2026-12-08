@@ -571,13 +571,10 @@ private fun PdfHome() {
                             }
                             .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y },
                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         itemsIndexed((0 until pageCount).toList()) { index, _ ->
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                PdfPagePreview(uri, index, 2400, Modifier.fillMaxWidth())
-                                Text("Page ${index + 1}", color = Color(0xFF888888), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
-                            }
+                            PdfPagePreview(uri, index, 2400, Modifier.fillMaxWidth())
                         }
                     }
                     FloatingActionButton(
@@ -1448,7 +1445,8 @@ private fun PdfPagePreview(uri: Uri, pageIndex: Int, maxDimension: Int, modifier
                     require(pageIndex in 0 until renderer.pageCount) { "Page not found." }
                     val page = renderer.openPage(pageIndex)
                     try {
-                        val ratio = minOf(1f, maxDimension.toFloat() / maxOf(page.width, page.height))
+                        // Render at high resolution so fit-to-width pages stay sharp on phones.
+                        val ratio = maxDimension.toFloat() / maxOf(page.width, page.height)
                         val width = (page.width * ratio).toInt().coerceAtLeast(1)
                         val height = (page.height * ratio).toInt().coerceAtLeast(1)
                         android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888).also { image ->
@@ -1465,7 +1463,13 @@ private fun PdfPagePreview(uri: Uri, pageIndex: Int, maxDimension: Int, modifier
         if (image == null) {
             Box(Modifier.fillMaxWidth().height(150.dp).background(Color.White), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
         } else {
-            Image(image.asImageBitmap(), contentDescription = "PDF page ${pageIndex + 1}", modifier = Modifier.fillMaxWidth())
+            val pageAspectRatio = image.width.toFloat() / image.height.toFloat()
+            Image(
+                image.asImageBitmap(),
+                contentDescription = "PDF page ${pageIndex + 1}",
+                modifier = Modifier.fillMaxWidth().aspectRatio(pageAspectRatio),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
+            )
         }
     }
 }
