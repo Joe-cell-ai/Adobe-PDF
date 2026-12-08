@@ -97,6 +97,10 @@ private fun PdfHome() {
     var exportMaxDimension by remember { mutableStateOf("2400") }
     var zipOutput by remember { mutableStateOf<File?>(null) }
     var textToAdd by remember { mutableStateOf("Approved") }
+    var textPage by remember { mutableStateOf("1") }
+    var textX by remember { mutableStateOf("8") }
+    var textY by remember { mutableStateOf("10") }
+    var textSize by remember { mutableStateOf("14") }
     var pageCount by remember { mutableIntStateOf(0) }
     var showTextDialog by remember { mutableStateOf(false) }
     var showSignatureDialog by remember { mutableStateOf(false) }
@@ -756,9 +760,25 @@ private fun PdfHome() {
 
     if (showTextDialog) AlertDialog(
         onDismissRequest = { showTextDialog = false },
-        title = { Text("Add text to first page") },
-        text = { OutlinedTextField(value = textToAdd, onValueChange = { textToAdd = it }, label = { Text("Text") }) },
-        confirmButton = { TextButton(onClick = { showTextDialog = false; runOperation("Adding text") { engine.addTextOverlay(activeUri ?: selected.first(), textToAdd, 0) } }) { Text("Add text") } },
+        title = { Text("Add text to PDF") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            OutlinedTextField(value = textToAdd, onValueChange = { textToAdd = it }, label = { Text("Text") }, minLines = 2)
+            OutlinedTextField(value = textPage, onValueChange = { textPage = it }, label = { Text("Page number") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = textX, onValueChange = { textX = it }, label = { Text("Left %") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = textY, onValueChange = { textY = it }, label = { Text("Top %") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = textSize, onValueChange = { textSize = it }, label = { Text("Size pt") }, modifier = Modifier.weight(1f))
+            }
+            Text("Adds a new text overlay. Existing embedded PDF text is not directly rewritten by this tool.", color = Color.Gray, fontSize = 12.sp)
+        } },
+        confirmButton = { TextButton(onClick = {
+            showTextDialog = false
+            activeUri?.let { uri -> runOperation("Adding text") {
+                engine.addTextOverlay(uri, textToAdd, (textPage.toIntOrNull() ?: 1) - 1,
+                    (textX.toFloatOrNull() ?: 8f) / 100f, (textY.toFloatOrNull() ?: 10f) / 100f,
+                    textSize.toFloatOrNull() ?: 14f)
+            } }
+        }) { Text("Add text") } },
         dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancel") } }
     )
 
