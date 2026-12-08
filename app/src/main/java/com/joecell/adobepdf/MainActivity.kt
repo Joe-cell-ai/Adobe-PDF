@@ -138,6 +138,13 @@ private fun PdfHome() {
     var positionFontSize by remember { mutableStateOf("16") }
     var showRedactDialog by remember { mutableStateOf(false) }
     var showWhiteoutDialog by remember { mutableStateOf(false) }
+    var showMarkupDialog by remember { mutableStateOf(false) }
+    var markupType by remember { mutableStateOf("Underline") }
+    var markupPage by remember { mutableStateOf("1") }
+    var markupLeft by remember { mutableStateOf("10") }
+    var markupTop by remember { mutableStateOf("20") }
+    var markupWidth by remember { mutableStateOf("70") }
+    var markupHeight by remember { mutableStateOf("3") }
     var whiteoutPage by remember { mutableStateOf("1") }
     var whiteoutLeft by remember { mutableStateOf("25") }
     var whiteoutTop by remember { mutableStateOf("25") }
@@ -569,7 +576,7 @@ private fun PdfHome() {
                         onDismissRequest = { showMoreTools = false },
                         title = { Text("More tools") },
                         text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("Organize pages", "Add text", "Add image", "Position text", "Whiteout", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
+                            listOf("Organize pages", "Add text", "Add image", "Position text", "Whiteout", "Underline", "Strikethrough", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
                                 TextButton(onClick = {
                                     showMoreTools = false
                                     when (item) {
@@ -978,6 +985,35 @@ private fun PdfHome() {
             }
         }) { Text("Place text") } },
         dismissButton = { TextButton(onClick = { showPositionDialog = false }) { Text("Cancel") } }
+    )
+
+    if (showMarkupDialog) AlertDialog(
+        onDismissRequest = { showMarkupDialog = false },
+        title = { Text("$markupType text") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(value = markupPage, onValueChange = { markupPage = it }, label = { Text("Page number") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = markupLeft, onValueChange = { markupLeft = it }, label = { Text("Left %") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = markupTop, onValueChange = { markupTop = it }, label = { Text("Top %") }, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = markupWidth, onValueChange = { markupWidth = it }, label = { Text("Width %") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = markupHeight, onValueChange = { markupHeight = it }, label = { Text("Height %") }, modifier = Modifier.weight(1f))
+            }
+            Text("Adds a selectable PDF annotation over the selected area. Adjust the rectangle to match the text.", color = Color.Gray, fontSize = 12.sp)
+        } },
+        confirmButton = { TextButton(onClick = {
+            showMarkupDialog = false
+            activeUri?.let { uri ->
+                runOperation("Applying $markupType") {
+                    engine.addTextMarkup(uri, (markupPage.toIntOrNull() ?: 1) - 1,
+                        (markupLeft.toFloatOrNull() ?: 10f) / 100f, (markupTop.toFloatOrNull() ?: 20f) / 100f,
+                        (markupWidth.toFloatOrNull() ?: 70f) / 100f, (markupHeight.toFloatOrNull() ?: 3f) / 100f,
+                        markupType)
+                }
+            }
+        }) { Text("Apply $markupType") } },
+        dismissButton = { TextButton(onClick = { showMarkupDialog = false }) { Text("Cancel") } }
     )
 
     if (showWhiteoutDialog) AlertDialog(
