@@ -574,13 +574,6 @@ private fun PdfHome() {
                             PdfPagePreview(uri, index, 2400, Modifier.fillMaxWidth())
                         }
                     }
-                    FloatingActionButton(
-                        onClick = { showAiAssistant = true },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp),
-                        containerColor = Color(0xFFD52A80),
-                        contentColor = Color.White
-                    ) { Icon(Icons.Default.AutoAwesome, contentDescription = "AI Assistant") }
-                    }
                     if (busy || output != null || message != "Your documents stay on this device during processing.") {
                         Surface(color = Color.White) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -738,28 +731,6 @@ private fun PdfHome() {
             }
         }
     }
- AlertDialog(
-        onDismissRequest = { showAiAssistant = false },
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.AutoAwesome, null, tint = Color(0xFFD52A80))
-                Text("AI Assistant")
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Work with this PDF using an AI assistant.", color = Ink)
-                listOf("Summarize this document", "Explain the key points", "Find important dates and names").forEach { prompt ->
-                    OutlinedButton(onClick = { documentSearchQuery = prompt }, modifier = Modifier.fillMaxWidth()) {
-                        Text(prompt, modifier = Modifier.fillMaxWidth())
-                    }
-                }
-                Text("AI answers are not enabled yet. A connected AI service is required before the assistant can read and answer questions about your document.", color = Color(0xFF777777), fontSize = 12.sp)
-            }
-        },
-        confirmButton = { TextButton(onClick = { showAiAssistant = false }) { Text("Close") } }
-    )
-
     if (showLiquidModeInfo) AlertDialog(
         onDismissRequest = { showLiquidModeInfo = false },
         title = { Text("Liquid Mode") },
