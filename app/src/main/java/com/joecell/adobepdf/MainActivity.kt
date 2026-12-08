@@ -120,6 +120,7 @@ private fun PdfHome() {
     var imageWidth by remember { mutableStateOf("42") }
     var imageHeight by remember { mutableStateOf("35") }
     var showImagePlacementDialog by remember { mutableStateOf(false) }
+    var replaceImageArea by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var noteText by remember { mutableStateOf("") }
     var showLinkDialog by remember { mutableStateOf(false) }
@@ -371,11 +372,17 @@ private fun PdfHome() {
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { imageUri ->
         val documentUri = activeUri
-        if (imageUri != null && documentUri != null) runOperation("Inserting image") {
-            engine.insertImage(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
-                (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
-                (imageWidth.toFloatOrNull() ?: 42f) / 100f,
-                (imageHeight.toFloatOrNull() ?: 35f) / 100f)
+        if (imageUri != null && documentUri != null) runOperation(if (replaceImageArea) "Replacing image region" else "Inserting image") {
+            if (replaceImageArea) {
+                engine.replaceImageRegion(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
+                    (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
+                    (imageWidth.toFloatOrNull() ?: 42f) / 100f, (imageHeight.toFloatOrNull() ?: 35f) / 100f)
+            } else {
+                engine.insertImage(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
+                    (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
+                    (imageWidth.toFloatOrNull() ?: 42f) / 100f,
+                    (imageHeight.toFloatOrNull() ?: 35f) / 100f)
+            }
         }
     }
 
@@ -1051,7 +1058,11 @@ private fun PdfHome() {
                 OutlinedTextField(value = imageWidth, onValueChange = { imageWidth = it }, label = { Text("Max width %") }, modifier = Modifier.weight(1f), singleLine = true)
                 OutlinedTextField(value = imageHeight, onValueChange = { imageHeight = it }, label = { Text("Max height %") }, modifier = Modifier.weight(1f), singleLine = true)
             }
-            Text("The image keeps its original proportions and fits inside both size limits. Move it with the position picker.", color = Color.Gray, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = replaceImageArea, onCheckedChange = { replaceImageArea = it })
+                Text("Replace existing image in this area")
+            }
+            Text(if (replaceImageArea) "The selected area is covered and replaced. This flattens every page, removing selectable text, vector objects, links and form fields." else "The image keeps its original proportions and fits inside both size limits. Move it with the position picker.", color = if (replaceImageArea) Color(0xFF9A5B00) else Color.Gray, fontSize = 12.sp)
         } },
         confirmButton = { TextButton(onClick = { showImagePlacementDialog = false; pickImage.launch("image/*") }) { Text("Choose image") } },
         dismissButton = { TextButton(onClick = { showImagePlacementDialog = false }) { Text("Cancel") } }
