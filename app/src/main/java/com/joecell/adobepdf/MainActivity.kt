@@ -656,7 +656,7 @@ private fun PdfHome() {
                             properties = androidx.compose.ui.window.PopupProperties(focusable = false)
                         ) {
                             Surface(
-                                modifier = Modifier.wrapContentWidth().shadow(16.dp, RoundedCornerShape(24.dp)),
+                                modifier = Modifier.wrapContentWidth(),
                                 color = MaterialTheme.colorScheme.surface,
                                 shape = RoundedCornerShape(24.dp),
                                 tonalElevation = 5.dp
