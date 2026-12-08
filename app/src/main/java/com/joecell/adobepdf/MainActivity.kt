@@ -11,6 +11,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
@@ -33,6 +36,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -50,12 +57,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val nightMode = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        window.statusBarColor = if (nightMode) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (nightMode) 0 else android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         setContent {
             MaterialTheme(
-                colorScheme = lightColorScheme(primary = Accent, background = Canvas),
+                colorScheme = if (nightMode) darkColorScheme(primary = Accent) else lightColorScheme(primary = Accent, background = Canvas),
                 shapes = Shapes(
                     small = RoundedCornerShape(10.dp),
                     medium = RoundedCornerShape(16.dp),
@@ -70,6 +77,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PdfHome() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val launchIntent = remember { (context as? android.app.Activity)?.intent }
     val launchUri = remember { launchIntent?.data }
     val createPdfFromImages = remember { launchIntent?.getBooleanExtra("create_pdf_from_images", false) == true }
@@ -92,6 +100,7 @@ private fun PdfHome() {
     var message by remember { mutableStateOf("Your documents stay on this device during processing.") }
     var busy by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf<File?>(null) }
+    var extractedImageOutput by remember { mutableStateOf<File?>(null) }
     var compressionQuality by remember { mutableFloatStateOf(68f) }
     var showCompressionDialog by remember { mutableStateOf(false) }
     var showImageExportDialog by remember { mutableStateOf(false) }
@@ -125,6 +134,16 @@ private fun PdfHome() {
     var imageHeight by remember { mutableStateOf("35") }
     var showImagePlacementDialog by remember { mutableStateOf(false) }
     var replaceImageArea by remember { mutableStateOf(false) }
+    var replaceEmbeddedImage by remember { mutableStateOf(false) }
+    var embeddedImageName by remember { mutableStateOf("") }
+    var embeddedImageItems by remember { mutableStateOf<List<PdfEmbeddedImageInfo>>(emptyList()) }
+    var showEmbeddedImageDialog by remember { mutableStateOf(false) }
+    var showEmbeddedImageTransformDialog by remember { mutableStateOf(false) }
+    var embeddedImageOccurrence by remember { mutableIntStateOf(0) }
+    var embeddedImageLeft by remember { mutableStateOf("10") }
+    var embeddedImageTop by remember { mutableStateOf("10") }
+    var embeddedImageWidth by remember { mutableStateOf("40") }
+    var embeddedImageHeight by remember { mutableStateOf("30") }
     var showNoteDialog by remember { mutableStateOf(false) }
     var noteText by remember { mutableStateOf("") }
     var showLinkDialog by remember { mutableStateOf(false) }
@@ -165,6 +184,15 @@ private fun PdfHome() {
     var replaceTextHeight by remember { mutableStateOf("8") }
     var replaceTextFontSize by remember { mutableStateOf("14") }
     var showMarkupDialog by remember { mutableStateOf(false) }
+    var showTextObjectEditDialog by remember { mutableStateOf(false) }
+    var existingTextPage by remember { mutableStateOf("1") }
+    var existingTextOriginal by remember { mutableStateOf("") }
+    var existingTextReplacement by remember { mutableStateOf("") }
+    var textSelectionMode by remember { mutableStateOf(false) }
+    var selectedPdfTextPage by remember { mutableIntStateOf(-1) }
+    var selectedPdfTextStart by remember { mutableIntStateOf(-1) }
+    var selectedPdfTextEnd by remember { mutableIntStateOf(-1) }
+    var selectedPdfText by remember { mutableStateOf("") }
     var markupType by remember { mutableStateOf("Underline") }
     var markupPage by remember { mutableStateOf("1") }
     var markupLeft by remember { mutableStateOf("10") }
@@ -209,6 +237,7 @@ private fun PdfHome() {
     var documentSearchQuery by remember { mutableStateOf("") }
     var activeBottomTool by remember { mutableStateOf("Edit PDF") }
     var showMoreTools by remember { mutableStateOf(false) }
+    var showEditorWorkspace by remember { mutableStateOf(false) }
     var soundMuted by remember { mutableStateOf(true) }
     var showLiquidModeInfo by remember { mutableStateOf(false) }
 
@@ -238,6 +267,12 @@ private fun PdfHome() {
         if (uri != null && file != null) runCatching { engine.savePdfToUri(file, context.contentResolver, uri) }
             .onSuccess { verification -> message = "Saved and reopened successfully · ${verification.pageCount} pages · ${verification.byteCount} bytes. Original PDF is unchanged." }
             .onFailure { message = it.message ?: "Save failed." }
+    }
+    val saveImageFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val file = extractedImageOutput
+        if (uri != null && file != null) runCatching { engine.saveToUri(file, context.contentResolver, uri) }
+            .onSuccess { message = "Embedded image exported successfully." }
+            .onFailure { message = it.message ?: "Image export failed." }
     }
 
     LaunchedEffect(activeUri) {
@@ -376,16 +411,27 @@ private fun PdfHome() {
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { imageUri ->
         val documentUri = activeUri
-        if (imageUri != null && documentUri != null) runOperation(if (replaceImageArea) "Replacing image region" else "Inserting image") {
-            if (replaceImageArea) {
-                engine.replaceImageRegion(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
-                    (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
-                    (imageWidth.toFloatOrNull() ?: 42f) / 100f, (imageHeight.toFloatOrNull() ?: 35f) / 100f)
-            } else {
-                engine.insertImage(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
-                    (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
-                    (imageWidth.toFloatOrNull() ?: 42f) / 100f,
-                    (imageHeight.toFloatOrNull() ?: 35f) / 100f)
+        if (imageUri != null && documentUri != null) {
+            when {
+                replaceEmbeddedImage -> {
+                    val targetPage = (imagePage.toIntOrNull() ?: 1) - 1
+                    val resource = embeddedImageName
+                    replaceEmbeddedImage = false
+                    runOperation("Replacing embedded PDF image") {
+                        engine.replaceEmbeddedImage(documentUri, imageUri, targetPage, resource)
+                    }
+                }
+                replaceImageArea -> runOperation("Replacing image region") {
+                    engine.replaceImageRegion(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
+                        (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
+                        (imageWidth.toFloatOrNull() ?: 42f) / 100f, (imageHeight.toFloatOrNull() ?: 35f) / 100f)
+                }
+                else -> runOperation("Inserting image") {
+                    engine.insertImage(documentUri, imageUri, (imagePage.toIntOrNull() ?: 1) - 1,
+                        (imageX.toFloatOrNull() ?: 29f) / 100f, (imageY.toFloatOrNull() ?: 30f) / 100f,
+                        (imageWidth.toFloatOrNull() ?: 42f) / 100f,
+                        (imageHeight.toFloatOrNull() ?: 35f) / 100f)
+                }
             }
         }
     }
@@ -575,7 +621,18 @@ private fun PdfHome() {
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         itemsIndexed((0 until pageCount).toList()) { index, _ ->
-                            PdfPagePreview(uri, index, 2400, Modifier.fillMaxWidth())
+                            PdfPagePreview(
+                                uri, index, 2400, Modifier.fillMaxWidth(),
+                                selectionMode = textSelectionMode,
+                                engine = engine,
+                                onTextSelection = { page, start, end, text ->
+                                    selectedPdfTextPage = page
+                                    selectedPdfTextStart = start
+                                    selectedPdfTextEnd = end
+                                    selectedPdfText = text
+                                },
+                                onSelectionError = { message = it }
+                            )
                         }
                     }
                     }
@@ -591,15 +648,156 @@ private fun PdfHome() {
                             }
                         }
                     }
+                    if (selectedPdfTextStart >= 0 && selectedPdfTextEnd > selectedPdfTextStart && selectedPdfText.isNotBlank()) {
+                        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    clipboardManager.setText(AnnotatedString(selectedPdfText))
+                                    message = "Selected PDF text copied."
+                                    textSelectionMode = false
+                                    selectedPdfTextStart = -1
+                                    selectedPdfTextEnd = -1
+                                }) { Icon(Icons.Default.ContentCopy, null); Text("Copy") }
+                                TextButton(enabled = !busy, onClick = {
+                                    val docUri = activeUri ?: uri
+                                    val page = selectedPdfTextPage
+                                    val start = selectedPdfTextStart
+                                    val end = selectedPdfTextEnd
+                                    textSelectionMode = false
+                                    selectedPdfTextStart = -1; selectedPdfTextEnd = -1
+                                    runOperation("Highlighting selected PDF text") { engine.addTextMarkupForSelection(docUri, page, start, end, "highlight") }
+                                }) { Icon(Icons.Default.Highlight, null); Text("Highlight") }
+                                TextButton(enabled = !busy, onClick = {
+                                    val docUri = activeUri ?: uri
+                                    val page = selectedPdfTextPage
+                                    val start = selectedPdfTextStart
+                                    val end = selectedPdfTextEnd
+                                    textSelectionMode = false
+                                    selectedPdfTextStart = -1; selectedPdfTextEnd = -1
+                                    runOperation("Underlining selected PDF text") { engine.addTextMarkupForSelection(docUri, page, start, end, "underline") }
+                                }) { Icon(Icons.Default.FormatUnderlined, null); Text("Underline") }
+                                TextButton(enabled = !busy, onClick = {
+                                    val docUri = activeUri ?: uri
+                                    val page = selectedPdfTextPage
+                                    val start = selectedPdfTextStart
+                                    val end = selectedPdfTextEnd
+                                    textSelectionMode = false
+                                    selectedPdfTextStart = -1; selectedPdfTextEnd = -1
+                                    runOperation("Striking through selected PDF text") { engine.addTextMarkupForSelection(docUri, page, start, end, "strikethrough") }
+                                }) { Icon(Icons.Default.FormatStrikethrough, null); Text("Strikethrough") }
+                            }
+                        }
+                    }
                     Surface(color = Color.White, shadowElevation = 10.dp) {
                         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 2.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                            AcrobatBottomTool("Edit PDF", Icons.Default.Edit, activeBottomTool == "Edit PDF") { activeBottomTool = "Edit PDF"; showMoreTools = true }
+                            AcrobatBottomTool("Edit PDF", Icons.Default.Edit, activeBottomTool == "Edit PDF") { activeBottomTool = "Edit PDF"; showEditorWorkspace = true }
+                            AcrobatBottomTool("Select text", Icons.Default.TextFields, textSelectionMode) {
+                                activeBottomTool = "Select text"
+                                textSelectionMode = !textSelectionMode
+                                selectedPdfTextPage = -1
+                                selectedPdfTextStart = -1
+                                selectedPdfTextEnd = -1
+                                selectedPdfText = ""
+                                message = if (textSelectionMode) "Drag across text on the PDF page to select it." else "Text selection mode off."
+                            }
                             AcrobatBottomTool("Comment", Icons.Default.Comment, activeBottomTool == "Comment") { activeBottomTool = "Comment"; showNoteDialog = true }
                             AcrobatBottomTool("Highlight", Icons.Default.Highlight, activeBottomTool == "Highlight") { activeBottomTool = "Highlight"; showHighlightDialog = true }
                             AcrobatBottomTool("Draw", Icons.Default.Draw, activeBottomTool == "Draw") { activeBottomTool = "Draw"; signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
                             AcrobatBottomTool("Fill & Sign", Icons.Default.EditNote, activeBottomTool == "Fill & Sign") { activeBottomTool = "Fill & Sign"; showSignatureDialog = true }
                             AcrobatBottomTool("More tools", Icons.Default.Dashboard, activeBottomTool == "More tools") { activeBottomTool = "More tools"; showMoreTools = true }
+                        }
+                    }
+                    if (showEditorWorkspace) Dialog(
+                        onDismissRequest = { showEditorWorkspace = false },
+                        properties = DialogProperties(usePlatformDefaultWidth = false)
+                    ) {
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Edit PDF", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Text("Editing tools for the open document", fontSize = 12.sp, color = Color.Gray)
+                                    }
+                                    IconButton(onClick = { showEditorWorkspace = false }) { Icon(Icons.Default.Close, "Close editor") }
+                                }
+                                HorizontalDivider()
+                                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("Choose an operation. Each available tool edits a working copy; save the result to keep your changes.", color = Color.Gray, fontSize = 12.sp)
+                                    listOf(
+                                        "Add text" to "Place new text on a page",
+                                        "Replace existing text" to "Cover a text region and add replacement text (flattened output)",
+                                        "Edit existing text object" to "Edit a supported existing PDF text object without flattening",
+                                        "Add image" to "Insert an image with position and size controls",
+                                        "Replace image region" to "Cover and replace a page area (flattened output)",
+                                        "Replace embedded image" to "Replace an existing PDF image object in place",
+                                        "Edit annotations" to "Select, reposition or delete annotations",
+                                        "Create form field" to "Add an interactive text field",
+                                        "Draw signature" to "Place a handwritten signature",
+                                        "Organize pages" to "Reorder, rotate, extract or delete pages",
+                                        "More PDF tools" to "Open the complete tools list"
+                                    ).forEach { (label, detail) ->
+                                        OutlinedButton(onClick = {
+                                            showEditorWorkspace = false
+                                            when (label) {
+                                                "Add text" -> showTextDialog = true
+                                                "Replace existing text" -> { replaceTextPage = "1"; showTextReplaceDialog = true }
+                                                "Edit existing text object" -> {
+                                                    existingTextPage = if (selectedPdfTextPage >= 0) (selectedPdfTextPage + 1).toString() else "1"
+                                                    existingTextOriginal = selectedPdfText
+                                                    existingTextReplacement = ""
+                                                    showTextObjectEditDialog = true
+                                                }
+                                                "Add image" -> showImagePlacementDialog = true
+                                                "Replace image region" -> { replaceImageArea = true; showImagePlacementDialog = true }
+                                                "Replace embedded image" -> {
+                                                    val targetPage = (imagePage.toIntOrNull() ?: 1) - 1
+                                                    scope.launch {
+                                                        runCatching { withContext(Dispatchers.IO) { engine.listEmbeddedImages(activeUri ?: uri, targetPage) } }
+                                                            .onSuccess { items ->
+                                                                embeddedImageItems = items
+                                                                if (items.isEmpty()) message = "No replaceable embedded images found on page ${targetPage + 1}."
+                                                                else showEmbeddedImageDialog = true
+                                                            }
+                                                            .onFailure { message = it.message ?: "Could not inspect page images." }
+                                                    }
+                                                }
+                                                "Edit annotations" -> {
+                                                    annotationPage = "1"; annotationIndex = 0
+                                                    scope.launch {
+                                                        val docUri = activeUri ?: uri
+                                                        runCatching { withContext(Dispatchers.IO) { engine.listPageAnnotations(docUri, 0) } }
+                                                            .onSuccess { items ->
+                                                                annotationItems = items
+                                                                if (items.isEmpty()) message = "No annotations found on page 1."
+                                                                else { val first = items.first(); annotationX = first.x.toString(); annotationY = first.y.toString(); annotationWidth = first.width.toString(); annotationHeight = first.height.toString(); showAnnotationDialog = true }
+                                                            }.onFailure { message = it.message ?: "Could not load annotations." }
+                                                    }
+                                                }
+                                                "Create form field" -> { newFormFieldPage = "1"; newFormFieldName = "field_${System.currentTimeMillis() % 100000}"; showCreateFormFieldDialog = true }
+                                                "Draw signature" -> { signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
+                                                "Organize pages" -> screen = PdfScreen.ORGANIZER
+                                                "More PDF tools" -> showMoreTools = true
+                                            }
+                                        }, modifier = Modifier.fillMaxWidth()) {
+                                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Text(label, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                                    Text(detail, fontSize = 11.sp, color = Color.Gray)
+                                                }
+                                                Icon(Icons.Default.ChevronRight, null, tint = Accent)
+                                            }
+                                        }
+                                    }
+                                }
+                                HorizontalDivider()
+                                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = { showEditorWorkspace = false }) { Text("Close") }
+                                }
+                            }
                         }
                     }
                     if (showMoreTools) AlertDialog(
@@ -644,10 +842,13 @@ private fun PdfHome() {
                                                     .onFailure { message = it.message ?: "Could not load annotations." }
                                             }
                                         }
+                                        "Whiteout" -> showWhiteoutDialog = true
+                                        "Underline" -> { markupType = "Underline"; showMarkupDialog = true }
+                                        "Strikethrough" -> { markupType = "Strikethrough"; showMarkupDialog = true }
                                         "Redact" -> showRedactDialog = true
                                         "Crop" -> showCropDialog = true
                                         "Merge PDFs" -> pickManyForMerge.launch(arrayOf("application/pdf"))
-                                        "OCR" -> runOperation("Creating searchable PDF") { engine.createSearchablePdf(uri) }
+                                        "OCR" -> runOperation("Creating searchable PDF") { engine.createSearchablePdf(activeUri ?: uri) }
                                         "Export images" -> { exportLastPage = pageCount.coerceAtLeast(1).toString(); showImageExportDialog = true }
                                         "Protect PDF" -> showProtectDialog = true
                                         "Document properties" -> showMetadataDialog = true
@@ -866,7 +1067,7 @@ private fun PdfHome() {
             Text("Each page is rendered separately to limit memory use. The ZIP contains one JPEG per page.", color = Color.Gray, fontSize = 12.sp)
         } },
         confirmButton = { TextButton(enabled = !busy, onClick = {
-            val uri = selected.singleOrNull()
+            val uri = activeUri ?: selected.singleOrNull()
             val first = exportFirstPage.toIntOrNull() ?: 0
             val last = exportLastPage.toIntOrNull() ?: 0
             val quality = exportQuality.toIntOrNull() ?: 0
@@ -1358,6 +1559,135 @@ private fun PdfHome() {
         }
     )
 
+    if (showTextObjectEditDialog) AlertDialog(
+        onDismissRequest = { showTextObjectEditDialog = false },
+        title = { Text("Edit existing PDF text") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = existingTextPage, onValueChange = { existingTextPage = it }, label = { Text("Page number") }, singleLine = true)
+                OutlinedTextField(value = existingTextOriginal, onValueChange = { existingTextOriginal = it }, label = { Text("Exact existing text") }, minLines = 2)
+                OutlinedTextField(value = existingTextReplacement, onValueChange = { existingTextReplacement = it }, label = { Text("Replacement text") }, minLines = 2)
+                Text("This edits one exact, simple ASCII text-show object in the PDF content stream and preserves its existing font and position. It rejects complex or wider replacements instead of painting over the page.", color = Color.Gray, fontSize = 11.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && existingTextOriginal.isNotBlank() && existingTextReplacement.isNotBlank() &&
+                (existingTextPage.toIntOrNull() ?: 0) in 1..pageCount,
+                onClick = {
+                    val docUri = activeUri
+                    if (docUri != null) {
+                        val pageIndex = (existingTextPage.toIntOrNull() ?: 1) - 1
+                        val oldText = existingTextOriginal
+                        val newText = existingTextReplacement
+                        showTextObjectEditDialog = false
+                        textSelectionMode = false
+                        selectedPdfTextStart = -1
+                        selectedPdfTextEnd = -1
+                        runOperation("Editing existing PDF text") {
+                            engine.replaceSimpleTextObject(docUri, pageIndex, oldText, newText)
+                        }
+                    }
+                }
+            ) { Text("Apply text edit") }
+        },
+        dismissButton = { TextButton(onClick = { showTextObjectEditDialog = false }) { Text("Cancel") } }
+    )
+
+    if (showEmbeddedImageDialog) AlertDialog(
+        onDismissRequest = { showEmbeddedImageDialog = false },
+        title = { Text("Replace embedded image") },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = imagePage, onValueChange = { imagePage = it }, label = { Text("Page number") },
+                        modifier = Modifier.weight(1f), singleLine = true)
+                    TextButton(onClick = {
+                        val targetPage = (imagePage.toIntOrNull() ?: 0) - 1
+                        val docUri = activeUri
+                        if (docUri != null && targetPage in 0 until pageCount) scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { engine.listEmbeddedImages(docUri, targetPage) } }
+                                .onSuccess { embeddedImageItems = it }
+                                .onFailure { message = it.message ?: "Could not inspect page images." }
+                        } else message = "Enter a page number between 1 and $pageCount."
+                    }) { Text("Load") }
+                }
+                Text("Choose an image object already used on page ${imagePage.toIntOrNull() ?: 1}. Replacement preserves its existing PDF placement and size.", color = Color.Gray, fontSize = 12.sp)
+                embeddedImageItems.forEach { item ->
+                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF7F8FA))) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Image ${item.resourceName} · use ${item.occurrence + 1}", fontWeight = FontWeight.SemiBold)
+                            Text("${item.width} × ${item.height} px", color = Color.Gray, fontSize = 11.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = {
+                                    embeddedImageName = item.resourceName
+                                    replaceEmbeddedImage = true
+                                    embeddedImageOccurrence = item.occurrence
+                                    showEmbeddedImageDialog = false
+                                    pickImage.launch("image/*")
+                                }) { Text("Replace") }
+                                TextButton(onClick = {
+                                    embeddedImageName = item.resourceName
+                                    embeddedImageOccurrence = item.occurrence
+                                    showEmbeddedImageDialog = false
+                                    showEmbeddedImageTransformDialog = true
+                                }) { Text("Move / resize") }
+                                TextButton(onClick = {
+                                    val docUri = activeUri
+                                    val targetPage = (imagePage.toIntOrNull() ?: 1) - 1
+                                    if (docUri != null) scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { engine.extractEmbeddedImage(docUri, targetPage, item.resourceName) } }
+                                            .onSuccess { file -> extractedImageOutput = file; saveImageFile.launch(file.name) }
+                                            .onFailure { message = it.message ?: "Could not export embedded image." }
+                                    }
+                                }) { Text("Export") }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showEmbeddedImageDialog = false }) { Text("Cancel") } }
+    )
+
+    if (showEmbeddedImageTransformDialog) AlertDialog(
+        onDismissRequest = { showEmbeddedImageTransformDialog = false },
+        title = { Text("Move or resize embedded image") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Set the new rectangle on page ${imagePage}. This changes the image's original PDF transformation matrix; rotated or skewed images are rejected.", color = Color.Gray, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = embeddedImageLeft, onValueChange = { embeddedImageLeft = it }, label = { Text("Left %") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = embeddedImageTop, onValueChange = { embeddedImageTop = it }, label = { Text("Top %") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = embeddedImageWidth, onValueChange = { embeddedImageWidth = it }, label = { Text("Width %") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = embeddedImageHeight, onValueChange = { embeddedImageHeight = it }, label = { Text("Height %") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+            }
+        },
+        confirmButton = {
+            val values = listOf(embeddedImageLeft, embeddedImageTop, embeddedImageWidth, embeddedImageHeight).map { it.toFloatOrNull() }
+            val valid = values.all { it != null && it.isFinite() } &&
+                (values[0] ?: -1f) >= 0f && (values[1] ?: -1f) >= 0f &&
+                (values[2] ?: 0f) > 0f && (values[3] ?: 0f) > 0f &&
+                (values[0] ?: 1f) + (values[2] ?: 1f) <= 100f &&
+                (values[1] ?: 1f) + (values[3] ?: 1f) <= 100f
+            TextButton(enabled = !busy && valid, onClick = {
+                val docUri = activeUri
+                if (docUri != null) {
+                    showEmbeddedImageTransformDialog = false
+                    runOperation("Moving/resizing embedded image") {
+                        engine.transformEmbeddedImage(docUri, (imagePage.toIntOrNull() ?: 1) - 1,
+                            embeddedImageName, embeddedImageOccurrence,
+                            (values[0] ?: 0f) / 100f, (values[1] ?: 0f) / 100f,
+                            (values[2] ?: 0f) / 100f, (values[3] ?: 0f) / 100f)
+                    }
+                }
+            }) { Text("Apply") }
+        },
+        dismissButton = { TextButton(onClick = { showEmbeddedImageTransformDialog = false }) { Text("Cancel") } }
+    )
+
     if (showSignatureDialog) AlertDialog(
         onDismissRequest = { showSignatureDialog = false },
         title = { Text("Add typed signature") },
@@ -1400,9 +1730,25 @@ private fun PositionPicker(x: Float, y: Float, onPositionChange: (Float, Float) 
 }
 
 @Composable
-private fun PdfPagePreview(uri: Uri, pageIndex: Int, maxDimension: Int, modifier: Modifier = Modifier) {
+private fun PdfPagePreview(
+    uri: Uri, pageIndex: Int, maxDimension: Int, modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    engine: PdfEngine? = null,
+    onTextSelection: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
+    onSelectionError: (String) -> Unit = {}
+) {
     var bitmap by remember(uri, pageIndex, maxDimension) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var textLayout by remember(uri, pageIndex, selectionMode) { mutableStateOf<PdfPageTextLayout?>(null) }
+    var anchorGlyph by remember(uri, pageIndex) { mutableStateOf<PdfTextGlyph?>(null) }
+    var focusGlyph by remember(uri, pageIndex) { mutableStateOf<PdfTextGlyph?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(uri, pageIndex, selectionMode, engine) {
+        if (selectionMode && engine != null) {
+            runCatching { withContext(Dispatchers.IO) { engine.getPageTextLayout(uri, pageIndex) } }
+                .onSuccess { textLayout = it }
+                .onFailure { textLayout = null; onSelectionError(it.message ?: "This page has no selectable text. Run OCR first.") }
+        } else { textLayout = null; anchorGlyph = null; focusGlyph = null }
+    }
     LaunchedEffect(uri, pageIndex, maxDimension) {
         bitmap = withContext(Dispatchers.IO) {
             val descriptor = if (uri.scheme == "file") {
@@ -1437,12 +1783,79 @@ private fun PdfPagePreview(uri: Uri, pageIndex: Int, maxDimension: Int, modifier
             Box(Modifier.fillMaxWidth().height(150.dp).background(Color.White), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
         } else {
             val pageAspectRatio = image.width.toFloat() / image.height.toFloat()
-            Image(
-                image.asImageBitmap(),
-                contentDescription = "PDF page ${pageIndex + 1}",
-                modifier = Modifier.fillMaxWidth().aspectRatio(pageAspectRatio),
-                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
-            )
+            Box(Modifier.fillMaxWidth().aspectRatio(pageAspectRatio)) {
+                Image(
+                    image.asImageBitmap(),
+                    contentDescription = "PDF page ${pageIndex + 1}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
+                )
+                val layout = textLayout
+                if (selectionMode && layout != null) {
+                    androidx.compose.foundation.Canvas(
+                        Modifier.fillMaxSize().pointerInput(layout, pageIndex) {
+                            fun nearestGlyph(point: androidx.compose.ui.geometry.Offset): PdfTextGlyph? {
+                                val x = point.x / size.width * layout.pageWidth
+                                val y = point.y / size.height * layout.pageHeight
+                                return layout.glyphs.minByOrNull { glyph ->
+                                    val dx = when {
+                                        x < glyph.x -> glyph.x - x
+                                        x > glyph.x + glyph.width -> x - (glyph.x + glyph.width)
+                                        else -> 0f
+                                    }
+                                    val dy = when {
+                                        y < glyph.top -> glyph.top - y
+                                        y > glyph.top + glyph.height -> y - (glyph.top + glyph.height)
+                                        else -> 0f
+                                    }
+                                    dx * dx + dy * dy
+                                }
+                            }
+                            detectDragGestures(
+                                onDragStart = { point ->
+                                    anchorGlyph = nearestGlyph(point)
+                                    focusGlyph = anchorGlyph
+                                },
+                                onDrag = { change, _ ->
+                                    focusGlyph = nearestGlyph(change.position)
+                                    change.consume()
+                                },
+                                onDragEnd = {
+                                    val first = anchorGlyph
+                                    val last = focusGlyph
+                                    if (first != null && last != null) {
+                                        val start = minOf(first.start, last.start)
+                                        val end = maxOf(first.end, last.end)
+                                        if (end > start && end <= layout.text.length) {
+                                            onTextSelection(pageIndex, start, end, layout.text.substring(start, end))
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    ) {
+                        val first = anchorGlyph
+                        val last = focusGlyph
+                        if (first != null && last != null) {
+                            val start = minOf(first.start, last.start)
+                            val end = maxOf(first.end, last.end)
+                            layout.glyphs.filter { it.start < end && it.end > start }.forEach { glyph ->
+                                drawRect(
+                                    color = Color(0x66528BFF),
+                                    topLeft = androidx.compose.ui.geometry.Offset(
+                                        glyph.x / layout.pageWidth * size.width,
+                                        glyph.top / layout.pageHeight * size.height
+                                    ),
+                                    size = androidx.compose.ui.geometry.Size(
+                                        glyph.width / layout.pageWidth * size.width,
+                                        glyph.height / layout.pageHeight * size.height
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

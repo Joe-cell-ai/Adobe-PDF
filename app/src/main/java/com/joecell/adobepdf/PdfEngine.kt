@@ -12,10 +12,15 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.google.android.gms.tasks.Tasks
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSString
+import com.tom_roush.pdfbox.cos.COSFloat
+import com.tom_roush.pdfbox.cos.COSNumber
 import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.common.PDStream
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationTextMarkup
@@ -29,7 +34,13 @@ import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdfparser.PDFStreamParser
+import com.tom_roush.pdfbox.pdfwriter.ContentStreamWriter
+import com.tom_roush.pdfbox.contentstream.operator.Operator
 import com.tom_roush.pdfbox.util.Matrix
 import java.io.File
 import java.io.FileOutputStream
@@ -39,6 +50,10 @@ import java.io.ByteArrayOutputStream
 data class PdfFormFieldInfo(val name: String, val type: String, val value: String, val readOnly: Boolean, val required: Boolean)
 data class PdfFormCapabilities(val hasAcroForm: Boolean, val hasXfaPacket: Boolean, val fields: List<PdfFormFieldInfo>)
 data class PdfAnnotationInfo(val index: Int, val subtype: String, val contents: String, val x: Float, val y: Float, val width: Float, val height: Float, val readOnly: Boolean)
+data class PdfPageText(val text: String, val pageIndex: Int)
+data class PdfTextGlyph(val start: Int, val end: Int, val x: Float, val top: Float, val width: Float, val height: Float)
+data class PdfPageTextLayout(val text: String, val pageIndex: Int, val pageWidth: Float, val pageHeight: Float, val glyphs: List<PdfTextGlyph>)
+data class PdfEmbeddedImageInfo(val resourceName: String, val width: Int, val height: Int, val occurrence: Int)
 
 /** Reopen a document and inspect its interactive form fields without mutating it. */
 /** Reopen verification result for a saved PDF draft. */
@@ -255,6 +270,339 @@ class PdfEngine(private val context: Context) {
                 }
             } finally { bitmap.recycle() }
             return saveEdited(document, "image")
+        } finally { document.close() }
+    }
+
+    /**
+     * Edit one exact, simple ASCII Tj text-show object in the page content stream.
+     * Complex TJ arrays, nested form XObjects, and unsupported font encodings are rejected
+     * instead of being simulated with a white rectangle or flattened page.
+     */
+    fun replaceSimpleTextObject(uri: Uri, pageIndex: Int, originalText: String, replacementText: String): File {
+        require(originalText.isNotBlank() && replacementText.isNotBlank()) { "Enter both the existing and replacement text." }
+        require(originalText.all { it.code in 32..126 } && replacementText.all { it.code in 32..126 }) {
+            "This direct text-object editor currently supports printable ASCII text only."
+        }
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val page = document.getPage(pageIndex)
+            val resources = page.resources ?: error("This page has no font resources.")
+            val parser = PDFStreamParser(page)
+            parser.parse()
+            val tokens = parser.tokens.toMutableList()
+            var currentFont: PDFont? = null
+            var replacements = 0
+            tokens.forEachIndexed { index, token ->
+                val operator = token as? Operator ?: return@forEachIndexed
+                when (operator.name) {
+                    "Tf" -> {
+                        val fontName = tokens.getOrNull(index - 2) as? COSName
+                        currentFont = fontName?.let { resources.getFont(it) }
+                    }
+                    "Tj" -> {
+                        val string = tokens.getOrNull(index - 1) as? COSString ?: return@forEachIndexed
+                        if (string.getASCII() == originalText) {
+                            val font = currentFont ?: error("The text run has no readable active font.")
+                            val oldWidth = font.getStringWidth(originalText)
+                            val newWidth = font.getStringWidth(replacementText)
+                            require(newWidth <= oldWidth + 0.01f) {
+                                "The replacement is wider than the existing text. Use shorter text to preserve the original layout."
+                            }
+                            tokens[index - 1] = COSString(font.encode(replacementText))
+                            replacements++
+                        }
+                    }
+                    "TJ" -> {
+                        val array = tokens.getOrNull(index - 1) as? COSArray ?: return@forEachIndexed
+                        val strings = (0 until array.size()).map { array.getObject(it) as? COSString }
+                        if (strings.all { it != null } && strings.filterNotNull().joinToString("") { it.getASCII() } == originalText) {
+                            val font = currentFont ?: error("The text run has no readable active font.")
+                            val oldWidth = font.getStringWidth(originalText)
+                            val newWidth = font.getStringWidth(replacementText)
+                            require(newWidth <= oldWidth + 0.01f) {
+                                "The replacement is wider than the existing text. Use shorter text to preserve the original layout."
+                            }
+                            tokens[index - 1] = COSArray().apply { add(COSString(font.encode(replacementText))) }
+                            replacements++
+                        }
+                    }
+                }
+            }
+            require(replacements == 1) {
+                if (replacements == 0) "That exact text is not stored as a single editable PDF text object on this page. It may use a kerning TJ array, a form XObject, or an embedded encoding."
+                else "That text appears in more than one object. Select a more specific phrase."
+            }
+            val rewritten = PDStream(document)
+            rewritten.createOutputStream().use { output -> ContentStreamWriter(output).writeTokens(tokens) }
+            page.setContents(rewritten)
+            val result = saveEdited(document, "text_object_edited")
+            openDocument(Uri.fromFile(result)).use { reopened ->
+                val savedText = PDFTextStripper().apply {
+                    startPage = pageIndex + 1
+                    endPage = pageIndex + 1
+                    sortByPosition = true
+                }.getText(reopened)
+                require(savedText.contains(replacementText)) {
+                    "The replacement text did not survive saving and reopening the PDF."
+                }
+            }
+            return result
+        } finally { document.close() }
+    }
+
+    /** List image XObjects directly referenced by a page's resources. */
+    fun listEmbeddedImages(uri: Uri, pageIndex: Int): List<PdfEmbeddedImageInfo> {
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val resources = document.getPage(pageIndex).resources ?: return emptyList()
+            val images = resources.xObjectNames.mapNotNull { name ->
+                val image = runCatching { resources.getXObject(name) as? PDImageXObject }.getOrNull() ?: return@mapNotNull null
+                name.name to image
+            }.toMap()
+            val parser = PDFStreamParser(document.getPage(pageIndex))
+            parser.parse()
+            val counts = mutableMapOf<String, Int>()
+            return parser.tokens.mapIndexedNotNull { index, token ->
+                val operator = token as? Operator ?: return@mapIndexedNotNull null
+                if (operator.name != "Do") return@mapIndexedNotNull null
+                val resourceName = (parser.tokens.getOrNull(index - 1) as? COSName)?.name ?: return@mapIndexedNotNull null
+                val image = images[resourceName] ?: return@mapIndexedNotNull null
+                val occurrence = counts.getOrDefault(resourceName, 0)
+                counts[resourceName] = occurrence + 1
+                PdfEmbeddedImageInfo(resourceName, image.width, image.height, occurrence)
+            }
+        } finally { document.close() }
+    }
+
+    /** Extract an embedded page image as a standalone PNG without changing the PDF. */
+    fun extractEmbeddedImage(uri: Uri, pageIndex: Int, resourceName: String): File {
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val resources = document.getPage(pageIndex).resources ?: error("This page has no image resources.")
+            val image = resources.getXObject(COSName.getPDFName(resourceName)) as? PDImageXObject
+                ?: error("The selected image is not available.")
+            val bitmap = image.image.copy(Bitmap.Config.ARGB_8888, false)
+                ?: error("Could not decode the embedded image.")
+            val output = File(context.cacheDir, "extracted_${resourceName}_${System.nanoTime()}.png")
+            try {
+                FileOutputStream(output).use { stream ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "Could not encode the extracted image." }
+                }
+            } finally { bitmap.recycle() }
+            require(output.isFile && output.length() > 0L) { "The extracted image is empty." }
+            return output
+        } finally { document.close() }
+    }
+
+    /** Move or resize a simple axis-aligned image XObject by updating its original cm matrix. */
+    fun transformEmbeddedImage(
+        uri: Uri, pageIndex: Int, resourceName: String, occurrence: Int,
+        left: Float, top: Float, width: Float, height: Float
+    ): File {
+        PdfEditorValidation.requireNormalizedRectangle(left, top, width, height)
+        require(resourceName.isNotBlank() && occurrence >= 0) { "Choose an embedded image first." }
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val page = document.getPage(pageIndex)
+            require(page.rotation % 360 == 0) { "Move/resize is not supported on rotated pages yet." }
+            val resources = page.resources ?: error("This page has no image resources.")
+            require(resources.getXObject(COSName.getPDFName(resourceName)) is PDImageXObject) {
+                "The selected image is no longer available."
+            }
+            val parser = PDFStreamParser(page)
+            parser.parse()
+            val tokens = parser.tokens.toMutableList()
+            var seen = 0
+            var matrixIndex = -1
+            tokens.forEachIndexed { index, token ->
+                val op = token as? Operator ?: return@forEachIndexed
+                if (op.name == "Do" && (tokens.getOrNull(index - 1) as? COSName)?.name == resourceName) {
+                    if (seen == occurrence) matrixIndex = index - 2
+                    seen++
+                }
+            }
+            require(matrixIndex >= 6 && (tokens.getOrNull(matrixIndex) as? Operator)?.name == "cm") {
+                "This image uses a complex or shared transform that cannot be safely moved by this editor."
+            }
+            val matrix = (matrixIndex - 6 until matrixIndex).map { tokens[it] as? COSNumber
+                ?: error("The image transform is not a simple six-number matrix.") }
+            require(kotlin.math.abs(matrix[1].floatValue()) < 0.001f && kotlin.math.abs(matrix[2].floatValue()) < 0.001f) {
+                "Rotated or skewed images are not supported by the move/resize control yet."
+            }
+            require(seen > occurrence) { "The selected image occurrence was not found." }
+            val box = page.cropBox
+            val x = box.lowerLeftX + left * box.width
+            val y = box.lowerLeftY + (1f - top - height) * box.height
+            val w = width * box.width
+            val h = height * box.height
+            val values = listOf(w, 0f, 0f, h, x, y)
+            values.forEachIndexed { i, value -> tokens[matrixIndex - 6 + i] = COSFloat(value) }
+            val rewritten = PDStream(document)
+            rewritten.createOutputStream().use { output -> ContentStreamWriter(output).writeTokens(tokens) }
+            page.setContents(rewritten)
+            return saveEdited(document, "embedded_image_transformed")
+        } finally { document.close() }
+    }
+
+    /** Replace an existing page image XObject while preserving its original placement and transform. */
+    fun replaceEmbeddedImage(uri: Uri, imageUri: Uri, pageIndex: Int, resourceName: String): File {
+        require(resourceName.isNotBlank()) { "Choose an image in the PDF first." }
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val page = document.getPage(pageIndex)
+            val resources = page.resources ?: error("This page has no image resources.")
+            val key = COSName.getPDFName(resourceName)
+            require(resources.getXObject(key) is PDImageXObject) { "The selected image is no longer available on this page." }
+            val bitmap = context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it) }
+                ?: error("Cannot read the replacement image.")
+            val expectedWidth = bitmap.width
+            val expectedHeight = bitmap.height
+            try {
+                val replacement = LosslessFactory.createFromImage(document, bitmap)
+                resources.put(key, replacement)
+            } finally { bitmap.recycle() }
+            val result = saveEdited(document, "embedded_image_replaced")
+            openDocument(Uri.fromFile(result)).use { reopened ->
+                val savedImage = reopened.getPage(pageIndex).resources?.getXObject(key) as? PDImageXObject
+                require(savedImage != null && savedImage.width == expectedWidth && savedImage.height == expectedHeight) {
+                    "The replacement image did not survive saving and reopening the PDF."
+                }
+            }
+            return result
+        } finally { document.close() }
+    }
+
+    /** Extract page text and glyph bounds for direct selection over the rendered PDF page. */
+    fun getPageTextLayout(uri: Uri, pageIndex: Int): PdfPageTextLayout {
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val page = document.getPage(pageIndex)
+            require(page.rotation % 360 == 0) { "Direct text selection is not supported on rotated pages yet." }
+            val crop = page.cropBox
+            val glyphs = mutableListOf<PdfTextGlyph>()
+            val output = StringBuilder()
+            val stripper = object : PDFTextStripper() {
+                override fun writeString(text: String, textPositions: MutableList<TextPosition>) {
+                    var localCursor = 0
+                    textPositions.forEach { position ->
+                        val value = position.unicode.orEmpty()
+                        if (value.isNotEmpty()) {
+                            val found = text.indexOf(value, localCursor)
+                            val localStart = if (found >= 0) found else localCursor
+                            val start = output.length + localStart
+                            glyphs += PdfTextGlyph(start, start + value.length, position.xDirAdj,
+                                position.yDirAdj - position.heightDir, position.widthDirAdj, position.heightDir)
+                            localCursor = localStart + value.length
+                        }
+                    }
+                    output.append(text).append('\n')
+                }
+            }.apply {
+                startPage = pageIndex + 1
+                endPage = pageIndex + 1
+                sortByPosition = true
+            }
+            stripper.getText(document)
+            val text = output.toString().trimEnd()
+            require(text.isNotBlank() && glyphs.isNotEmpty()) { "This page has no selectable text. Run OCR on scanned pages first." }
+            return PdfPageTextLayout(text, pageIndex, crop.width, crop.height, glyphs)
+        } finally { document.close() }
+    }
+
+    /** Extract real selectable text from a page; scanned pages need OCR first. */
+    fun getPageText(uri: Uri, pageIndex: Int): PdfPageText {
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val stripper = PDFTextStripper().apply {
+                startPage = pageIndex + 1
+                endPage = pageIndex + 1
+                sortByPosition = true
+            }
+            val text = stripper.getText(document).trimEnd()
+            require(text.isNotBlank()) { "This page has no selectable text. Run OCR on scanned pages first." }
+            return PdfPageText(text, pageIndex)
+        } finally { document.close() }
+    }
+
+    /** Apply real PDF text-markup annotations to the selected character range. */
+    fun addTextMarkupForSelection(uri: Uri, pageIndex: Int, start: Int, end: Int, subtype: String): File {
+        require(start >= 0 && end > start) { "Select some text first." }
+        val annotationSubtype = when (subtype.lowercase()) {
+            "highlight" -> "Highlight"
+            "underline" -> "Underline"
+            "strikethrough" -> "StrikeOut"
+            else -> error("Unsupported text markup type.")
+        }
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val positions = mutableListOf<Pair<Int, TextPosition>>()
+            var outputOffset = 0
+            val stripper = object : PDFTextStripper() {
+                override fun writeString(text: String, textPositions: MutableList<TextPosition>) {
+                    var localCursor = 0
+                    textPositions.forEach { position ->
+                        val value = position.unicode.orEmpty()
+                        if (value.isNotEmpty()) {
+                            val found = text.indexOf(value, localCursor)
+                            val localStart = if (found >= 0) found else localCursor
+                            positions += (outputOffset + localStart) to position
+                            localCursor = localStart + value.length
+                        }
+                    }
+                    outputOffset += text.length + 1
+                }
+            }.apply {
+                startPage = pageIndex + 1
+                endPage = pageIndex + 1
+                sortByPosition = true
+            }
+            stripper.getText(document)
+            val selected = positions.filter { (index, position) ->
+                val length = position.unicode.orEmpty().length
+                index < end && index + length > start
+            }
+            require(selected.isNotEmpty()) { "The selected range has no matching PDF text positions." }
+            val page = document.getPage(pageIndex)
+            val crop = page.cropBox
+            val lineRects = selected.groupBy { (_, p) -> (p.yDirAdj / 3f).toInt() }
+                .values.map { line ->
+                    val left = line.minOf { it.second.xDirAdj }
+                    val right = line.maxOf { it.second.xDirAdj + it.second.widthDirAdj }
+                    val top = line.minOf { it.second.yDirAdj - it.second.heightDir }
+                    val bottom = line.maxOf { it.second.yDirAdj }
+                    val x0 = crop.lowerLeftX + left
+                    val x1 = crop.lowerLeftX + right
+                    val y1 = crop.upperRightY - top
+                    val y0 = crop.upperRightY - bottom
+                    floatArrayOf(x0, y1, x1, y1, x0, y0, x1, y0)
+                }
+            val all = lineRects.flatMap { it.toList() }.toFloatArray()
+            val xMin = lineRects.minOf { minOf(it[0], it[4]) }
+            val xMax = lineRects.maxOf { maxOf(it[2], it[6]) }
+            val yMin = lineRects.minOf { minOf(it[5], it[7]) }
+            val yMax = lineRects.maxOf { maxOf(it[1], it[3]) }
+            val annotation = PDAnnotationTextMarkup(annotationSubtype).apply {
+                rectangle = PDRectangle(xMin, yMin, xMax - xMin, yMax - yMin)
+                quadPoints = all
+                contents = "${annotationSubtype} selected text"
+            }
+            page.annotations.add(annotation)
+            val result = saveEdited(document, "selected_text_${annotationSubtype.lowercase()}")
+            openDocument(Uri.fromFile(result)).use { reopened ->
+                val savedMarkup = reopened.getPage(pageIndex).annotations.filterIsInstance<PDAnnotationTextMarkup>()
+                require(savedMarkup.any { it.contents == annotation.contents && it.quadPoints?.contentEquals(all) == true }) {
+                    "The selected-text markup did not survive saving and reopening the PDF."
+                }
+            }
+            return result
         } finally { document.close() }
     }
 
