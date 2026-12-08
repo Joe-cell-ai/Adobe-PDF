@@ -1457,7 +1457,8 @@ private fun PdfHome() {
         }
     )
 
-    val clipboardManager = LocalClipboardManager.current\n    if (showEmbeddedImageDialog) AlertDialog(
+    val clipboardManager = LocalClipboardManager.current
+    if (showEmbeddedImageDialog) AlertDialog(
         onDismissRequest = { showEmbeddedImageDialog = false },
         title = { Text("Replace embedded image") },
         text = {
