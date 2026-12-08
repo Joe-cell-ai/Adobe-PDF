@@ -429,10 +429,14 @@ class PdfEngine(private val context: Context) {
             val tokens = parser.tokens.toMutableList()
             var seen = 0
             var matrixIndex = -1
-            tokens.forEachIndexed { index, token ->
+            var drawOperatorIndex = -1
+            tokens.forEachIndexed { tokenIndex, token ->
                 val op = token as? Operator ?: return@forEachIndexed
-                if (op.name == "Do" && (tokens.getOrNull(index - 1) as? COSName)?.name == resourceName) {
-                    if (seen == occurrence) matrixIndex = index - 2
+                if (op.name == "Do" && (tokens.getOrNull(tokenIndex - 1) as? COSName)?.name == resourceName) {
+                    if (seen == occurrence) {
+                        matrixIndex = tokenIndex - 2
+                        drawOperatorIndex = tokenIndex
+                    }
                     seen++
                 }
             }
@@ -443,7 +447,7 @@ class PdfEngine(private val context: Context) {
             require((tokens.getOrNull(drawStart) as? Operator)?.name == "q") {
                 "The image draw is not isolated by a graphics-state save; refusing to change neighbouring page content."
             }
-            require((tokens.getOrNull(index + 1) as? Operator)?.name == "Q") {
+            require((tokens.getOrNull(drawOperatorIndex + 1) as? Operator)?.name == "Q") {
                 "The image draw is not isolated by a graphics-state restore; refusing to change neighbouring page content."
             }
             val matrix = (matrixIndex - 6 until matrixIndex).map { tokens[it] as? COSNumber
