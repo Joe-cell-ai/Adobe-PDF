@@ -222,10 +222,14 @@ class PdfEngine(private val context: Context) {
 
     fun insertImage(
         uri: Uri, imageUri: Uri, pageIndex: Int = 0,
-        xRatio: Float = 0.29f, yRatio: Float = 0.30f, widthRatio: Float = 0.42f
+        xRatio: Float = 0.29f, yRatio: Float = 0.30f, widthRatio: Float = 0.42f,
+        heightRatio: Float? = null
     ): File {
         PdfEditorValidation.requireNormalizedPoint(xRatio, yRatio)
         require(widthRatio.isFinite() && widthRatio in 0.02f..1f) { "Image width must be between 2 and 100 percent." }
+        require(heightRatio == null || (heightRatio.isFinite() && heightRatio in 0.02f..1f)) {
+            "Image height must be between 2 and 100 percent."
+        }
         val document = openDocument(uri)
         try {
             require(pageIndex in 0 until document.numberOfPages) { "Page not found." }
@@ -236,7 +240,9 @@ class PdfEngine(private val context: Context) {
                 val page = document.getPage(pageIndex)
                 val box = page.mediaBox
                 val targetWidth = box.width * widthRatio
-                val scale = minOf(targetWidth / image.width, (box.height * 0.8f) / image.height)
+                val maxHeight = box.height * (heightRatio ?: 0.8f)
+                // Keep the source aspect ratio while fitting inside both user-selected bounds.
+                val scale = minOf(targetWidth / image.width, maxHeight / image.height)
                 val width = image.width * scale
                 val height = image.height * scale
                 val x = (box.width * xRatio).coerceIn(0f, box.width - width)
