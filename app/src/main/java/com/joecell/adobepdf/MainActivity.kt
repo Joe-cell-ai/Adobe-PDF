@@ -1798,6 +1798,57 @@ private fun PdfPagePreview(
                                     })
                                 }
                             }
+                            .pointerInput(layout, pageIndex, anchorGlyph, focusGlyph, longPressSelection) {
+                                if (longPressSelection && anchorGlyph != null && focusGlyph != null) {
+                                    var draggingStartHandle = false
+                                    fun nearestGlyph(point: androidx.compose.ui.geometry.Offset): PdfTextGlyph? {
+                                        val x = point.x / size.width * layout.pageWidth
+                                        val y = point.y / size.height * layout.pageHeight
+                                        return layout.glyphs.minByOrNull { glyph ->
+                                            val dx = when {
+                                                x < glyph.x -> glyph.x - x
+                                                x > glyph.x + glyph.width -> x - (glyph.x + glyph.width)
+                                                else -> 0f
+                                            }
+                                            val dy = when {
+                                                y < glyph.top -> glyph.top - y
+                                                y > glyph.top + glyph.height -> y - (glyph.top + glyph.height)
+                                                else -> 0f
+                                            }
+                                            dx * dx + dy * dy
+                                        }
+                                    }
+                                    detectDragGestures(
+                                        onDragStart = { point ->
+                                            val first = anchorGlyph!!
+                                            val last = focusGlyph!!
+                                            val startGlyph = if (first.start <= last.start) first else last
+                                            val endGlyph = if (first.start <= last.start) last else first
+                                            val startPoint = androidx.compose.ui.geometry.Offset(
+                                                startGlyph.x / layout.pageWidth * size.width,
+                                                (startGlyph.top + startGlyph.height) / layout.pageHeight * size.height
+                                            )
+                                            val endPoint = androidx.compose.ui.geometry.Offset(
+                                                (endGlyph.x + endGlyph.width) / layout.pageWidth * size.width,
+                                                (endGlyph.top + endGlyph.height) / layout.pageHeight * size.height
+                                            )
+                                            draggingStartHandle = (point - startPoint).getDistance() <= (point - endPoint).getDistance()
+                                        },
+                                        onDrag = { change, _ ->
+                                            val glyph = nearestGlyph(change.position)
+                                            if (glyph != null) {
+                                                if (draggingStartHandle) anchorGlyph = glyph else focusGlyph = glyph
+                                                val first = anchorGlyph ?: glyph
+                                                val last = focusGlyph ?: glyph
+                                                val start = minOf(first.start, last.start).coerceAtLeast(0)
+                                                val end = maxOf(first.end, last.end).coerceAtMost(layout.text.length)
+                                                if (end > start) onTextSelection(pageIndex, start, end, layout.text.substring(start, end))
+                                            }
+                                            change.consume()
+                                        }
+                                    )
+                                }
+                            }
                             .pointerInput(layout, pageIndex, selectionMode) {
                             if (selectionMode) {
                             fun nearestGlyph(point: androidx.compose.ui.geometry.Offset): PdfTextGlyph? {
