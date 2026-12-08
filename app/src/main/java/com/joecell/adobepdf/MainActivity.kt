@@ -201,7 +201,6 @@ private fun PdfHome() {
     var replaceSignatureArea by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var documentMenuExpanded by remember { mutableStateOf(false) }
-    var showAiAssistant by remember { mutableStateOf(false) }
     var showDocumentSearch by remember { mutableStateOf(false) }
     var documentSearchQuery by remember { mutableStateOf("") }
     var activeBottomTool by remember { mutableStateOf("Edit PDF") }
@@ -406,7 +405,6 @@ private fun PdfHome() {
                 actions = {
                     if (screen == PdfScreen.VIEWER && activeUri != null) {
                         IconButton(onClick = { soundMuted = !soundMuted }) { Icon(if (soundMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, "Toggle read aloud", tint = Ink) }
-                        IconButton(onClick = { showAiAssistant = true }) { Icon(Icons.Default.AutoAwesome, "AI Assistant", tint = Color(0xFFE13B75)) }
                         IconButton(onClick = { showLiquidModeInfo = true }) { Icon(Icons.Default.WaterDrop, "Liquid Mode", tint = Ink) }
                         IconButton(onClick = { showDocumentSearch = true }) { Icon(Icons.Default.Search, "Search in PDF", tint = Ink) }
                         IconButton(onClick = {
@@ -427,7 +425,6 @@ private fun PdfHome() {
                         Box {
                             IconButton(onClick = { documentMenuExpanded = true }) { Icon(Icons.Default.MoreVert, "More", tint = Ink) }
                             DropdownMenu(expanded = documentMenuExpanded, onDismissRequest = { documentMenuExpanded = false }) {
-                                DropdownMenuItem(text = { Text("AI Assistant") }, leadingIcon = { Icon(Icons.Default.AutoAwesome, null) }, onClick = { documentMenuExpanded = false; showAiAssistant = true })
                                 DropdownMenuItem(text = { Text("Organize pages") }, leadingIcon = { Icon(Icons.Default.GridView, null) }, onClick = { documentMenuExpanded = false; screen = PdfScreen.ORGANIZER })
                                 DropdownMenuItem(text = { Text("Document properties") }, leadingIcon = { Icon(Icons.Default.Info, null) }, onClick = { documentMenuExpanded = false; showMetadataDialog = true })
                                 DropdownMenuItem(text = { Text("Crop pages") }, leadingIcon = { Icon(Icons.Default.Crop, null) }, onClick = { documentMenuExpanded = false; showCropDialog = true })
@@ -741,7 +738,7 @@ private fun PdfHome() {
             }
         }
     }
-    if (showAiAssistant) AlertDialog(
+ AlertDialog(
         onDismissRequest = { showAiAssistant = false },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
