@@ -317,7 +317,18 @@ class PdfEngine(private val context: Context) {
             val rewritten = PDStream(document)
             rewritten.createOutputStream().use { output -> ContentStreamWriter(output).writeTokens(tokens) }
             page.setContents(rewritten)
-            return saveEdited(document, "text_object_edited")
+            val result = saveEdited(document, "text_object_edited")
+            openDocument(Uri.fromFile(result)).use { reopened ->
+                val savedText = PDFTextStripper().apply {
+                    startPage = pageIndex + 1
+                    endPage = pageIndex + 1
+                    sortByPosition = true
+                }.getText(reopened)
+                require(savedText.contains(replacementText)) {
+                    "The replacement text did not survive saving and reopening the PDF."
+                }
+            }
+            return result
         } finally { document.close() }
     }
 
@@ -346,11 +357,20 @@ class PdfEngine(private val context: Context) {
             require(resources.getXObject(key) is PDImageXObject) { "The selected image is no longer available on this page." }
             val bitmap = context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it) }
                 ?: error("Cannot read the replacement image.")
+            val expectedWidth = bitmap.width
+            val expectedHeight = bitmap.height
             try {
                 val replacement = LosslessFactory.createFromImage(document, bitmap)
                 resources.put(key, replacement)
             } finally { bitmap.recycle() }
-            return saveEdited(document, "embedded_image_replaced")
+            val result = saveEdited(document, "embedded_image_replaced")
+            openDocument(Uri.fromFile(result)).use { reopened ->
+                val savedImage = reopened.getPage(pageIndex).resources?.getXObject(key) as? PDImageXObject
+                require(savedImage != null && savedImage.width == expectedWidth && savedImage.height == expectedHeight) {
+                    "The replacement image did not survive saving and reopening the PDF."
+                }
+            }
+            return result
         } finally { document.close() }
     }
 
@@ -431,7 +451,14 @@ class PdfEngine(private val context: Context) {
                 contents = "${annotationSubtype} selected text"
             }
             page.annotations.add(annotation)
-            return saveEdited(document, "selected_text_${annotationSubtype.lowercase()}")
+            val result = saveEdited(document, "selected_text_${annotationSubtype.lowercase()}")
+            openDocument(Uri.fromFile(result)).use { reopened ->
+                val savedMarkup = reopened.getPage(pageIndex).annotations.filterIsInstance<PDAnnotationTextMarkup>()
+                require(savedMarkup.any { it.contents == annotation.contents && it.quadPoints?.contentEquals(all) == true }) {
+                    "The selected-text markup did not survive saving and reopening the PDF."
+                }
+            }
+            return result
         } finally { document.close() }
     }
 
