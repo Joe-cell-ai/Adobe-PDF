@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
 private fun PdfHome() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val selectionHostView = androidx.compose.ui.platform.LocalView.current
     val launchIntent = remember { (context as? android.app.Activity)?.intent }
     val launchUri = remember { launchIntent?.data }
     val createPdfFromImages = remember { launchIntent?.getBooleanExtra("create_pdf_from_images", false) == true }
@@ -332,7 +333,6 @@ private fun PdfHome() {
             if (currentMode != null) {
                 currentMode.invalidateContentRect()
             } else {
-                val hostView = androidx.compose.ui.platform.LocalView.current
                 val callback = object : ActionMode.Callback2() {
                     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                         menu.add(Menu.NONE, 1, 0, "Copy").apply {
@@ -395,7 +395,7 @@ private fun PdfHome() {
                         outRect.set(x, y, x + 1, y + 1)
                     }
                 }
-                selectionActionMode = hostView.startActionMode(callback, ActionMode.TYPE_FLOATING)
+                selectionActionMode = selectionHostView.startActionMode(callback, ActionMode.TYPE_FLOATING)
             }
         }
     }
