@@ -1706,7 +1706,7 @@ private fun PdfHome() {
                 }
             }
         }
-    )
+    }
 
     if (showSignatureDialog) AlertDialog(
         onDismissRequest = { showSignatureDialog = false },
