@@ -335,6 +335,7 @@ private fun PdfHome() {
             } else {
                 val callback = object : ActionMode.Callback2() {
                     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                        // Keep Copy in Android’s primary action slot; formatting actions remain in the native overflow list.
                         menu.add(Menu.NONE, 1, 0, "Copy").apply {
                             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                         }
