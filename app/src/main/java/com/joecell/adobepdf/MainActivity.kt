@@ -729,6 +729,12 @@ private fun PdfHome() {
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text("Edit PDF", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+                                    TextButton(enabled = editHistory.canUndo && !busy, onClick = { undoEdit() }) {
+                                        Icon(Icons.Default.Undo, null); Text("Undo")
+                                    }
+                                    TextButton(enabled = editHistory.canRedo && !busy, onClick = { redoEdit() }) {
+                                        Icon(Icons.Default.Redo, null); Text("Redo")
+                                    }
                                     TextButton(enabled = output != null && !busy, onClick = { output?.let { saveFile.launch(it.name) } }) {
                                         Icon(Icons.Default.Save, null); Text("Save")
                                     }
