@@ -790,7 +790,7 @@ class PdfEngine(private val context: Context) {
                                     textSize = (fontSize * bitmap.height / rendered.height).coerceIn(6f, 180f)
                                     typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
                                 }
-                                val lines = replacement.take(1000).split('\\n')
+                                val lines = replacement.take(1000).split('\n')
                                 val lineHeight = paint.fontSpacing
                                 var baseline = y + paint.textSize
                                 lines.take(12).forEach { line ->
