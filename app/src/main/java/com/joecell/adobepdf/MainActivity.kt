@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
@@ -35,6 +36,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -167,6 +172,10 @@ private fun PdfHome() {
     var replaceTextHeight by remember { mutableStateOf("8") }
     var replaceTextFontSize by remember { mutableStateOf("14") }
     var showMarkupDialog by remember { mutableStateOf(false) }
+    var showTextSelectionDialog by remember { mutableStateOf(false) }
+    var selectedPageText by remember { mutableStateOf("") }
+    var selectedPageIndex by remember { mutableIntStateOf(0) }
+    var selectedTextValue by remember { mutableStateOf(TextFieldValue("")) }
     var markupType by remember { mutableStateOf("Underline") }
     var markupPage by remember { mutableStateOf("1") }
     var markupLeft by remember { mutableStateOf("10") }
@@ -598,6 +607,16 @@ private fun PdfHome() {
                         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 2.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                             AcrobatBottomTool("Edit PDF", Icons.Default.Edit, activeBottomTool == "Edit PDF") { activeBottomTool = "Edit PDF"; showEditorWorkspace = true }
+                            AcrobatBottomTool("Select text", Icons.Default.TextFields, activeBottomTool == "Select text") {
+                                activeBottomTool = "Select text"
+                                val docUri = activeUri ?: uri
+                                selectedPageIndex = 0
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { engine.getPageText(docUri, selectedPageIndex).text } }
+                                        .onSuccess { text -> selectedPageText = text; selectedTextValue = TextFieldValue(text); showTextSelectionDialog = true }
+                                        .onFailure { message = it.message ?: "Could not extract selectable text. Scanned pages may need OCR." }
+                                }
+                            }
                             AcrobatBottomTool("Comment", Icons.Default.Comment, activeBottomTool == "Comment") { activeBottomTool = "Comment"; showNoteDialog = true }
                             AcrobatBottomTool("Highlight", Icons.Default.Highlight, activeBottomTool == "Highlight") { activeBottomTool = "Highlight"; showHighlightDialog = true }
                             AcrobatBottomTool("Draw", Icons.Default.Draw, activeBottomTool == "Draw") { activeBottomTool = "Draw"; signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
@@ -1408,6 +1427,57 @@ private fun PdfHome() {
                 TextButton(onClick = { showAnnotationDialog = false }) { Text("Cancel") }
             }
         }
+    )
+
+    val clipboardManager = LocalClipboardManager.current\n    if (showTextSelectionDialog) AlertDialog(
+        onDismissRequest = { showTextSelectionDialog = false },
+        title = { Text("Select text on page ${selectedPageIndex + 1}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Select a sentence or phrase below. The actions apply to the selected text in the PDF.", color = Color.Gray, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = selectedTextValue,
+                    onValueChange = { selectedTextValue = it },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp),
+                    minLines = 8,
+                    maxLines = 18
+                )
+                val selection = selectedTextValue.selection
+                val hasSelection = !selection.collapsed && selection.min >= 0 && selection.max <= selectedTextValue.text.length
+                if (hasSelection) {
+                    val selected = selectedTextValue.text.substring(selection.min, selection.max)
+                    Text("Selected: ${selected.take(120)}", color = Accent, fontSize = 11.sp, maxLines = 2)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = {
+                            clipboardManager.setText(AnnotatedString(selected))
+                            message = "Selected text copied."
+                        }) { Text("Copy") }
+                        TextButton(enabled = !busy, onClick = {
+                            val uri = activeUri
+                            if (uri != null) {
+                                showTextSelectionDialog = false
+                                runOperation("Highlighting selected text") { engine.addTextMarkupForSelection(uri, selectedPageIndex, selection.min, selection.max, "highlight") }
+                            }
+                        }) { Text("Highlight") }
+                        TextButton(enabled = !busy, onClick = {
+                            val uri = activeUri
+                            if (uri != null) {
+                                showTextSelectionDialog = false
+                                runOperation("Underlining selected text") { engine.addTextMarkupForSelection(uri, selectedPageIndex, selection.min, selection.max, "underline") }
+                            }
+                        }) { Text("Underline") }
+                        TextButton(enabled = !busy, onClick = {
+                            val uri = activeUri
+                            if (uri != null) {
+                                showTextSelectionDialog = false
+                                runOperation("Striking through selected text") { engine.addTextMarkupForSelection(uri, selectedPageIndex, selection.min, selection.max, "strikethrough") }
+                            }
+                        }) { Text("Strikethrough") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showTextSelectionDialog = false }) { Text("Close") } }
     )
 
     if (showSignatureDialog) AlertDialog(
