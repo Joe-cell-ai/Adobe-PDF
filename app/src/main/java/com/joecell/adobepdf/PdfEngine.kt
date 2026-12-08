@@ -12,10 +12,12 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.google.android.gms.tasks.Tasks
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.common.PDStream
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationTextMarkup
@@ -32,6 +34,10 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdfparser.PDFStreamParser
+import com.tom_roush.pdfbox.pdfwriter.ContentStreamWriter
+import com.tom_roush.pdfbox.contentstream.operator.Operator
 import com.tom_roush.pdfbox.util.Matrix
 import java.io.File
 import java.io.FileOutputStream
@@ -259,6 +265,59 @@ class PdfEngine(private val context: Context) {
                 }
             } finally { bitmap.recycle() }
             return saveEdited(document, "image")
+        } finally { document.close() }
+    }
+
+    /**
+     * Edit one exact, simple ASCII Tj text-show object in the page content stream.
+     * Complex TJ arrays, nested form XObjects, and unsupported font encodings are rejected
+     * instead of being simulated with a white rectangle or flattened page.
+     */
+    fun replaceSimpleTextObject(uri: Uri, pageIndex: Int, originalText: String, replacementText: String): File {
+        require(originalText.isNotBlank() && replacementText.isNotBlank()) { "Enter both the existing and replacement text." }
+        require(originalText.all { it.code in 32..126 } && replacementText.all { it.code in 32..126 }) {
+            "This direct text-object editor currently supports printable ASCII text only."
+        }
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val page = document.getPage(pageIndex)
+            val resources = page.resources ?: error("This page has no font resources.")
+            val parser = PDFStreamParser(page)
+            parser.parse()
+            val tokens = parser.tokens.toMutableList()
+            var currentFont: PDFont? = null
+            var replacements = 0
+            tokens.forEachIndexed { index, token ->
+                val operator = token as? Operator ?: return@forEachIndexed
+                when (operator.name) {
+                    "Tf" -> {
+                        val fontName = tokens.getOrNull(index - 2) as? COSName
+                        currentFont = fontName?.let { resources.getFont(it) }
+                    }
+                    "Tj" -> {
+                        val string = tokens.getOrNull(index - 1) as? COSString ?: return@forEachIndexed
+                        if (string.getASCII() == originalText) {
+                            val font = currentFont ?: error("The text run has no readable active font.")
+                            val oldWidth = font.getStringWidth(originalText)
+                            val newWidth = font.getStringWidth(replacementText)
+                            require(newWidth <= oldWidth + 0.01f) {
+                                "The replacement is wider than the existing text. Use shorter text to preserve the original layout."
+                            }
+                            tokens[index - 1] = COSString(font.encode(replacementText))
+                            replacements++
+                        }
+                    }
+                }
+            }
+            require(replacements == 1) {
+                if (replacements == 0) "That exact text is not stored as a single editable PDF text object on this page. It may use a TJ array, a form XObject, or an embedded encoding."
+                else "That text appears in more than one object. Select a more specific phrase."
+            }
+            val rewritten = PDStream(document)
+            rewritten.createOutputStream().use { output -> ContentStreamWriter(output).writeTokens(tokens) }
+            page.contents = rewritten
+            return saveEdited(document, "text_object_edited")
         } finally { document.close() }
     }
 
