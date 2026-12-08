@@ -115,6 +115,10 @@ private fun PdfHome() {
     var noteText by remember { mutableStateOf("") }
     var showLinkDialog by remember { mutableStateOf(false) }
     var linkText by remember { mutableStateOf("https://") }
+    var linkLeft by remember { mutableStateOf("8") }
+    var linkTop by remember { mutableStateOf("10") }
+    var linkWidth by remember { mutableStateOf("84") }
+    var linkHeight by remember { mutableStateOf("6") }
     var showMetadataDialog by remember { mutableStateOf(false) }
     var metadataTitle by remember { mutableStateOf("") }
     var metadataAuthor by remember { mutableStateOf("") }
@@ -786,9 +790,19 @@ private fun PdfHome() {
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = linkText, onValueChange = { linkText = it }, label = { Text("https:// address") }, singleLine = true)
             OutlinedTextField(value = linkPage, onValueChange = { linkPage = it }, label = { Text("Page number") }, singleLine = true)
-            Text("Adds a clickable link annotation to the selected page.", color = Color.Gray, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = linkLeft, onValueChange = { linkLeft = it }, label = { Text("Left %") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = linkTop, onValueChange = { linkTop = it }, label = { Text("Top %") }, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = linkWidth, onValueChange = { linkWidth = it }, label = { Text("Width %") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = linkHeight, onValueChange = { linkHeight = it }, label = { Text("Height %") }, modifier = Modifier.weight(1f))
+            }
+            Text("Adds a clickable link area. Position and size are measured from the top-left of the page.", color = Color.Gray, fontSize = 12.sp)
         } },
-        confirmButton = { TextButton(onClick = { showLinkDialog = false; activeUri?.let { uri -> runOperation("Adding link") { engine.addWebLink(uri, linkText, (linkPage.toIntOrNull() ?: 1) - 1) } } }) { Text("Add link") } },
+        confirmButton = { TextButton(onClick = { showLinkDialog = false; activeUri?.let { uri -> runOperation("Adding link") { engine.addWebLink(uri, linkText, (linkPage.toIntOrNull() ?: 1) - 1,
+                    (linkLeft.toFloatOrNull() ?: 8f) / 100f, (linkTop.toFloatOrNull() ?: 10f) / 100f,
+                    (linkWidth.toFloatOrNull() ?: 84f) / 100f, (linkHeight.toFloatOrNull() ?: 6f) / 100f) } } }) { Text("Add link") } },
         dismissButton = { TextButton(onClick = { showLinkDialog = false }) { Text("Cancel") } }
     )
     if (showImageExportDialog) AlertDialog(

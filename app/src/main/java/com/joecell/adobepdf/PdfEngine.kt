@@ -546,16 +546,22 @@ class PdfEngine(private val context: Context) {
     }
 
     /** Add a clickable web link annotation to the selected page. */
-    fun addWebLink(uri: Uri, url: String, pageIndex: Int): File {
+    fun addWebLink(
+        uri: Uri, url: String, pageIndex: Int,
+        left: Float = 0.08f, top: Float = 0.10f, width: Float = 0.84f, height: Float = 0.06f
+    ): File {
         PdfEditorValidation.requireHttpUrl(url)
+        PdfEditorValidation.requireNormalizedRectangle(left, top, width, height)
         val parsed = android.net.Uri.parse(url.trim())
         val document = openDocument(uri)
         try {
-            require(pageIndex in 0 until document.numberOfPages) { "Page not found." }
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
             val page = document.getPage(pageIndex)
-            val box = page.mediaBox
+            val box = page.cropBox
+            val x = box.lowerLeftX + left * box.width
+            val y = box.lowerLeftY + (1f - top - height) * box.height
             val link = PDAnnotationLink().apply {
-                rectangle = PDRectangle(48f, box.height - 92f, (box.width - 96f).coerceAtLeast(80f), 28f)
+                rectangle = PDRectangle(x, y, width * box.width, height * box.height)
                 action = PDActionURI().apply { this.uri = parsed.toString() }
             }
             page.annotations.add(link)
