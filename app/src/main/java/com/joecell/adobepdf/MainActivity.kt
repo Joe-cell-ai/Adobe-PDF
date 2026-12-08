@@ -705,15 +705,6 @@ private fun PdfHome() {
                         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 2.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                             AcrobatBottomTool("Edit PDF", Icons.Default.Edit, activeBottomTool == "Edit PDF") { activeBottomTool = "Edit PDF"; showEditorWorkspace = true }
-                            AcrobatBottomTool("Select text", Icons.Default.TextFields, textSelectionMode) {
-                                activeBottomTool = "Select text"
-                                textSelectionMode = !textSelectionMode
-                                selectedPdfTextPage = -1
-                                selectedPdfTextStart = -1
-                                selectedPdfTextEnd = -1
-                                selectedPdfText = ""
-                                message = if (textSelectionMode) "Drag across text on the PDF page to select it." else "Text selection mode off."
-                            }
                             AcrobatBottomTool("Comment", Icons.Default.Comment, activeBottomTool == "Comment") { activeBottomTool = "Comment"; showNoteDialog = true }
                             AcrobatBottomTool("Highlight", Icons.Default.Highlight, activeBottomTool == "Highlight") { activeBottomTool = "Highlight"; showHighlightDialog = true }
                             AcrobatBottomTool("Draw", Icons.Default.Draw, activeBottomTool == "Draw") { activeBottomTool = "Draw"; signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
@@ -1840,7 +1831,8 @@ private fun PdfPagePreview(
                                     })
                                 }
                             }
-                            .pointerInput(layout, pageIndex) {
+                            .pointerInput(layout, pageIndex, selectionMode) {
+                            if (selectionMode) {
                             fun nearestGlyph(point: androidx.compose.ui.geometry.Offset): PdfTextGlyph? {
                                 val x = point.x / size.width * layout.pageWidth
                                 val y = point.y / size.height * layout.pageHeight
@@ -1879,6 +1871,7 @@ private fun PdfPagePreview(
                                     }
                                 }
                             )
+                            }
                         }
                     ) {
                         val first = anchorGlyph
