@@ -319,7 +319,7 @@ class PdfEngine(private val context: Context) {
                 .values.map { line ->
                     val left = line.minOf { it.second.xDirAdj }
                     val right = line.maxOf { it.second.xDirAdj + it.second.widthDirAdj }
-                    val top = line.minOf { it.second.yDirAdj - it.second.heightDir() }
+                    val top = line.minOf { it.second.yDirAdj - it.second.heightDir }
                     val bottom = line.maxOf { it.second.yDirAdj }
                     val x0 = crop.lowerLeftX + left
                     val x1 = crop.lowerLeftX + right
