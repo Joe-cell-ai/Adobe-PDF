@@ -46,6 +46,16 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.ByteArrayOutputStream
 
+/**
+ * Returns true only for a TJ array containing exactly one string with the requested text.
+ * Splitting strings or numeric adjustment operands can carry intentional glyph positioning,
+ * so direct replacement must not collapse those structures.
+ */
+internal fun isSingleStringTextArray(array: COSArray, expectedText: String): Boolean {
+    if (array.size() != 1) return false
+    return (array.getObject(0) as? COSString)?.getASCII() == expectedText
+}
+
 /** Capability report for AcroForm/XFA documents. XFA packets are detected and preserved, not interpreted. */
 data class PdfFormFieldInfo(val name: String, val type: String, val value: String, val readOnly: Boolean, val required: Boolean)
 data class PdfFormCapabilities(val hasAcroForm: Boolean, val hasXfaPacket: Boolean, val fields: List<PdfFormFieldInfo>)
@@ -315,8 +325,9 @@ class PdfEngine(private val context: Context) {
                     }
                     "TJ" -> {
                         val array = tokens.getOrNull(index - 1) as? COSArray ?: return@forEachIndexed
-                        val strings = (0 until array.size()).map { array.getObject(it) as? COSString }
-                        if (strings.all { it != null } && strings.filterNotNull().joinToString("") { it.getASCII() } == originalText) {
+                        // A multi-part TJ array can encode deliberate glyph spacing even without
+                        // numeric kerning operands. Refuse it rather than collapsing its structure.
+                        if (isSingleStringTextArray(array, originalText)) {
                             val font = currentFont ?: error("The text run has no readable active font.")
                             val oldWidth = font.getStringWidth(originalText)
                             val newWidth = font.getStringWidth(replacementText)
