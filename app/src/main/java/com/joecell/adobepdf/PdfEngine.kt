@@ -391,6 +391,7 @@ class PdfEngine(private val context: Context) {
         try {
             PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
             val page = document.getPage(pageIndex)
+            require(page.rotation % 360 == 0) { "Move/resize is not supported on rotated pages yet." }
             val resources = page.resources ?: error("This page has no image resources.")
             require(resources.getXObject(COSName.getPDFName(resourceName)) is PDImageXObject) {
                 "The selected image is no longer available."
