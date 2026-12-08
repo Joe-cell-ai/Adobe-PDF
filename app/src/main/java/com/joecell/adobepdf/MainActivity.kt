@@ -1306,7 +1306,7 @@ private fun PdfHome() {
                     val selectedAnnotation = annotationItems.getOrNull(annotationIndex)
                     OutlinedTextField(
                         value = selectedAnnotation?.let { "${it.subtype}: ${it.contents.ifBlank { "Annotation ${it.index + 1}" }}" } ?: "",
-                        onValueChange = {}, readOnly = true, label = { Text("Page 1 annotation") },
+                        onValueChange = {}, readOnly = true, label = { Text("Selected annotation — page ${annotationPage.ifBlank { "1" }}") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth()
                     )
