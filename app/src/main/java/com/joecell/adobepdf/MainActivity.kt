@@ -1580,6 +1580,9 @@ private fun PdfHome() {
                         val oldText = existingTextOriginal
                         val newText = existingTextReplacement
                         showTextObjectEditDialog = false
+                        textSelectionMode = false
+                        selectedPdfTextStart = -1
+                        selectedPdfTextEnd = -1
                         runOperation("Editing existing PDF text") {
                             engine.replaceSimpleTextObject(docUri, pageIndex, oldText, newText)
                         }
