@@ -36,8 +36,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -186,15 +184,10 @@ private fun PdfHome() {
     var replaceTextHeight by remember { mutableStateOf("8") }
     var replaceTextFontSize by remember { mutableStateOf("14") }
     var showMarkupDialog by remember { mutableStateOf(false) }
-    var showTextSelectionDialog by remember { mutableStateOf(false) }
     var showTextObjectEditDialog by remember { mutableStateOf(false) }
     var existingTextPage by remember { mutableStateOf("1") }
     var existingTextOriginal by remember { mutableStateOf("") }
     var existingTextReplacement by remember { mutableStateOf("") }
-    var selectedPageText by remember { mutableStateOf("") }
-    var selectedPageIndex by remember { mutableIntStateOf(0) }
-    var selectedPageNumber by remember { mutableStateOf("1") }
-    var selectedTextValue by remember { mutableStateOf(TextFieldValue("")) }
     var textSelectionMode by remember { mutableStateOf(false) }
     var selectedPdfTextPage by remember { mutableIntStateOf(-1) }
     var selectedPdfTextStart by remember { mutableIntStateOf(-1) }
@@ -1686,87 +1679,6 @@ private fun PdfHome() {
         },
         dismissButton = { TextButton(onClick = { showEmbeddedImageTransformDialog = false }) { Text("Cancel") } }
     )
-
-    if (showTextSelectionDialog) Dialog(
-        onDismissRequest = { showTextSelectionDialog = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFFF7F7F7)) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Select text", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Ink)
-                        Text("Page ${selectedPageIndex + 1} · Select a sentence or phrase", color = Color.Gray, fontSize = 12.sp)
-                    }
-                    IconButton(onClick = { showTextSelectionDialog = false }) { Icon(Icons.Default.Close, "Close text selection") }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = selectedPageNumber, onValueChange = { selectedPageNumber = it },
-                        label = { Text("Page number") }, modifier = Modifier.weight(1f), singleLine = true)
-                    TextButton(enabled = !busy, onClick = {
-                        val targetPage = (selectedPageNumber.toIntOrNull() ?: 0) - 1
-                        val docUri = activeUri
-                        if (docUri != null && targetPage in 0 until pageCount) scope.launch {
-                            runCatching { withContext(Dispatchers.IO) { engine.getPageText(docUri, targetPage).text } }
-                                .onSuccess { text -> selectedPageIndex = targetPage; selectedPageText = text; selectedTextValue = TextFieldValue(text) }
-                                .onFailure { message = it.message ?: "Could not extract selectable text from this page." }
-                        } else message = "Enter a page number between 1 and $pageCount."
-                    }) { Text("Load page") }
-                }
-                Text("This page's extracted text is selectable here. Scanned pages need OCR first.", color = Color.Gray, fontSize = 12.sp)
-                OutlinedTextField(
-                    value = selectedTextValue,
-                    onValueChange = { selectedTextValue = it },
-                    readOnly = true,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    minLines = 10,
-                    maxLines = 100
-                )
-                val selection = selectedTextValue.selection
-                val hasSelection = !selection.collapsed && selection.min >= 0 && selection.max <= selectedTextValue.text.length
-                if (hasSelection) {
-                    val selected = selectedTextValue.text.substring(selection.min, selection.max)
-                    Surface(
-                        Modifier.fillMaxWidth(),
-                        color = Color.White,
-                        shape = RoundedCornerShape(24.dp),
-                        shadowElevation = 10.dp,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE6E6E6))
-                    ) {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = {
-                                clipboardManager.setText(AnnotatedString(selected))
-                                message = "Selected text copied."
-                            }) { Icon(Icons.Default.ContentCopy, null); Text("Copy") }
-                            TextButton(enabled = !busy, onClick = {
-                                val docUri = activeUri
-                                if (docUri != null) {
-                                    showTextSelectionDialog = false
-                                    runOperation("Highlighting selected text") { engine.addTextMarkupForSelection(docUri, selectedPageIndex, selection.min, selection.max, "highlight") }
-                                }
-                            }) { Icon(Icons.Default.Highlight, null); Text("Highlight") }
-                            TextButton(enabled = !busy, onClick = {
-                                val docUri = activeUri
-                                if (docUri != null) {
-                                    showTextSelectionDialog = false
-                                    runOperation("Underlining selected text") { engine.addTextMarkupForSelection(docUri, selectedPageIndex, selection.min, selection.max, "underline") }
-                                }
-                            }) { Icon(Icons.Default.FormatUnderlined, null); Text("Underline") }
-                            TextButton(enabled = !busy, onClick = {
-                                val docUri = activeUri
-                                if (docUri != null) {
-                                    showTextSelectionDialog = false
-                                    runOperation("Striking through selected text") { engine.addTextMarkupForSelection(docUri, selectedPageIndex, selection.min, selection.max, "strikethrough") }
-                                }
-                            }) { Icon(Icons.Default.FormatStrikethrough, null); Text("Strikethrough") }
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     if (showSignatureDialog) AlertDialog(
         onDismissRequest = { showSignatureDialog = false },
