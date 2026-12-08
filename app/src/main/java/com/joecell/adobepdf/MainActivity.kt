@@ -198,6 +198,7 @@ private fun PdfHome() {
     var showAnnotationDialog by remember { mutableStateOf(false) }
     var signatureStrokes by remember { mutableStateOf<List<List<Pair<Float, Float>>>>(emptyList()) }
     var showDrawnSignatureDialog by remember { mutableStateOf(false) }
+    var replaceSignatureArea by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var documentMenuExpanded by remember { mutableStateOf(false) }
     var showAiAssistant by remember { mutableStateOf(false) }
@@ -988,6 +989,11 @@ private fun PdfHome() {
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = signaturePage, onValueChange = { signaturePage = it }, label = { Text("Page number") }, singleLine = true)
             Text("Draw below, then choose where the signature should appear and its size on the PDF page.", color = Color.Gray, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = replaceSignatureArea, onCheckedChange = { replaceSignatureArea = it })
+                Text("Replace an existing signature in this area")
+            }
+            if (replaceSignatureArea) Text("The chosen region is covered and redrawn. This flattens every page and removes selectable text, links, form fields and vector content.", color = Color(0xFF9A5B00), fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = signatureLeft, onValueChange = { signatureLeft = it },
                     label = { Text("Left %") }, modifier = Modifier.weight(1f), singleLine = true)
@@ -1034,7 +1040,15 @@ private fun PdfHome() {
         confirmButton = { TextButton(enabled = signatureStrokes.sumOf { it.size } > 1, onClick = {
             showDrawnSignatureDialog = false
             activeUri?.let { uri ->
-                runOperation("Adding handwritten signature") { engine.addDrawnSignature(uri, (signaturePage.toIntOrNull() ?: 1) - 1, signatureStrokes, (signatureLeft.toFloatOrNull() ?: 8f) / 100f, (signatureTop.toFloatOrNull() ?: 72f) / 100f, (signatureWidth.toFloatOrNull() ?: 32f) / 100f, (signatureHeight.toFloatOrNull() ?: 12f) / 100f) }
+                runOperation(if (replaceSignatureArea) "Replacing signature" else "Adding handwritten signature") {
+                    val page = (signaturePage.toIntOrNull() ?: 1) - 1
+                    val left = (signatureLeft.toFloatOrNull() ?: 8f) / 100f
+                    val top = (signatureTop.toFloatOrNull() ?: 72f) / 100f
+                    val width = (signatureWidth.toFloatOrNull() ?: 32f) / 100f
+                    val height = (signatureHeight.toFloatOrNull() ?: 12f) / 100f
+                    if (replaceSignatureArea) engine.replaceSignatureRegion(uri, page, left, top, width, height, signatureStrokes)
+                    else engine.addDrawnSignature(uri, page, signatureStrokes, left, top, width, height)
+                }
             }
         }) { Text("Add signature") } },
         dismissButton = { TextButton(onClick = { showDrawnSignatureDialog = false }) { Text("Cancel") } }
