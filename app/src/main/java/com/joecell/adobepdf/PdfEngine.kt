@@ -448,27 +448,101 @@ class PdfEngine(private val context: Context) {
         } finally { document.close() }
     }
 
-    /** Replace an existing page image XObject while preserving its original placement and transform. */
-    fun replaceEmbeddedImage(uri: Uri, imageUri: Uri, pageIndex: Int, resourceName: String): File {
-        require(resourceName.isNotBlank()) { "Choose an image in the PDF first." }
+    /** Remove one simple axis-aligned image draw from the page content stream without rasterizing the page. */
+    fun deleteEmbeddedImage(uri: Uri, pageIndex: Int, resourceName: String, occurrence: Int): File {
+        require(resourceName.isNotBlank() && occurrence >= 0) { "Choose an embedded image first." }
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val page = document.getPage(pageIndex)
+            require(page.rotation % 360 == 0) { "Image removal is not supported on rotated pages yet." }
+            val resources = page.resources ?: error("This page has no image resources.")
+            require(resources.getXObject(COSName.getPDFName(resourceName)) is PDImageXObject) {
+                "The selected image is no longer available."
+            }
+            val parser = PDFStreamParser(page)
+            parser.parse()
+            val tokens = parser.tokens.toMutableList()
+            var seen = 0
+            var start = -1
+            tokens.forEachIndexed { index, token ->
+                val op = token as? Operator ?: return@forEachIndexed
+                if (op.name == "Do" && (tokens.getOrNull(index - 1) as? COSName)?.name == resourceName) {
+                    if (seen == occurrence) {
+                        val matrixIndex = index - 2
+                        require(matrixIndex >= 6 && (tokens.getOrNull(matrixIndex) as? Operator)?.name == "cm") {
+                            "This image uses a complex transform that cannot be safely removed by this editor."
+                        }
+                        val matrix = (matrixIndex - 6 until matrixIndex).map {
+                            tokens.getOrNull(it) as? COSNumber
+                                ?: error("The image transform is not a simple six-number matrix.")
+                        }
+                        require(kotlin.math.abs(matrix[1].floatValue()) < 0.001f &&
+                            kotlin.math.abs(matrix[2].floatValue()) < 0.001f) {
+                            "Rotated or skewed images are not supported by image removal yet."
+                        }
+                        start = index - 8
+                    }
+                    seen++
+                }
+            }
+            require(seen > occurrence && start >= 0) { "The selected image occurrence was not found." }
+            val end = start + 8
+            require(end < tokens.size && (tokens[end] as? Operator)?.name == "Do") {
+                "The selected image draw could not be isolated safely."
+            }
+            repeat(end - start + 1) { tokens.removeAt(start) }
+            val rewritten = PDStream(document)
+            rewritten.createOutputStream().use { output -> ContentStreamWriter(output).writeTokens(tokens) }
+            page.setContents(rewritten)
+            return saveEdited(document, "embedded_image_deleted")
+        } finally { document.close() }
+    }
+
+    /** Replace only one selected image draw, preserving other uses of the same image resource. */
+    fun replaceEmbeddedImage(
+        uri: Uri, imageUri: Uri, pageIndex: Int, resourceName: String, occurrence: Int
+    ): File {
+        require(resourceName.isNotBlank() && occurrence >= 0) { "Choose an image in the PDF first." }
         val document = openDocument(uri)
         try {
             PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
             val page = document.getPage(pageIndex)
             val resources = page.resources ?: error("This page has no image resources.")
-            val key = COSName.getPDFName(resourceName)
-            require(resources.getXObject(key) is PDImageXObject) { "The selected image is no longer available on this page." }
+            val oldKey = COSName.getPDFName(resourceName)
+            require(resources.getXObject(oldKey) is PDImageXObject) {
+                "The selected image is no longer available on this page."
+            }
             val bitmap = context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it) }
                 ?: error("Cannot read the replacement image.")
             val expectedWidth = bitmap.width
             val expectedHeight = bitmap.height
-            try {
-                val replacement = LosslessFactory.createFromImage(document, bitmap)
-                resources.put(key, replacement)
-            } finally { bitmap.recycle() }
+            val replacementImage = try { LosslessFactory.createFromImage(document, bitmap) }
+                finally { bitmap.recycle() }
+            val parser = PDFStreamParser(page)
+            parser.parse()
+            val tokens = parser.tokens.toMutableList()
+            var seen = 0
+            var drawIndex = -1
+            tokens.forEachIndexed { index, token ->
+                val op = token as? Operator ?: return@forEachIndexed
+                if (op.name == "Do" && (tokens.getOrNull(index - 1) as? COSName)?.name == resourceName) {
+                    if (seen == occurrence) drawIndex = index
+                    seen++
+                }
+            }
+            require(seen > occurrence && drawIndex > 0) {
+                "The selected image occurrence was not found in the page content."
+            }
+            val replacementKey = COSName.getPDFName("ImReplacement_${System.nanoTime()}")
+            resources.put(replacementKey, replacementImage)
+            tokens[drawIndex - 1] = replacementKey
+            val rewritten = PDStream(document)
+            rewritten.createOutputStream().use { output -> ContentStreamWriter(output).writeTokens(tokens) }
+            page.setContents(rewritten)
             val result = saveEdited(document, "embedded_image_replaced")
             openDocument(Uri.fromFile(result)).use { reopened ->
-                val savedImage = reopened.getPage(pageIndex).resources?.getXObject(key) as? PDImageXObject
+                val savedImage = reopened.getPage(pageIndex).resources?.getXObject(replacementKey) as? PDImageXObject
                 require(savedImage != null && savedImage.width == expectedWidth && savedImage.height == expectedHeight) {
                     "The replacement image did not survive saving and reopening the PDF."
                 }

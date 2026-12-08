@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.AnnotatedString
@@ -193,6 +195,7 @@ private fun PdfHome() {
     var selectedPdfTextStart by remember { mutableIntStateOf(-1) }
     var selectedPdfTextEnd by remember { mutableIntStateOf(-1) }
     var selectedPdfText by remember { mutableStateOf("") }
+    var selectionMenuOffset by remember { mutableStateOf(androidx.compose.ui.unit.IntOffset(16, 96)) }
     var markupType by remember { mutableStateOf("Underline") }
     var markupPage by remember { mutableStateOf("1") }
     var markupLeft by remember { mutableStateOf("10") }
@@ -416,9 +419,10 @@ private fun PdfHome() {
                 replaceEmbeddedImage -> {
                     val targetPage = (imagePage.toIntOrNull() ?: 1) - 1
                     val resource = embeddedImageName
+                    val occurrence = embeddedImageOccurrence
                     replaceEmbeddedImage = false
                     runOperation("Replacing embedded PDF image") {
-                        engine.replaceEmbeddedImage(documentUri, imageUri, targetPage, resource)
+                        engine.replaceEmbeddedImage(documentUri, imageUri, targetPage, resource, occurrence)
                     }
                 }
                 replaceImageArea -> runOperation("Replacing image region") {
@@ -643,7 +647,8 @@ private fun PdfHome() {
                                     selectedPdfTextEnd = end
                                     selectedPdfText = text
                                 },
-                                onSelectionError = { message = it }
+                                onSelectionError = { message = it },
+                                onSelectionMenuPosition = { x, y -> selectionMenuOffset = androidx.compose.ui.unit.IntOffset(x, y) }
                             )
                         }
                     }
@@ -662,8 +667,8 @@ private fun PdfHome() {
                     }
                     if (selectedPdfTextStart >= 0 && selectedPdfTextEnd > selectedPdfTextStart && selectedPdfText.isNotBlank()) {
                         androidx.compose.ui.window.Popup(
-                            alignment = Alignment.TopCenter,
-                            offset = androidx.compose.ui.unit.IntOffset(0, 120),
+                            alignment = Alignment.TopStart,
+                            offset = selectionMenuOffset,
                             properties = androidx.compose.ui.window.PopupProperties(focusable = false)
                         ) {
                             Surface(
@@ -1591,6 +1596,16 @@ private fun PdfHome() {
                                             .onFailure { message = it.message ?: "Could not export embedded image." }
                                     }
                                 }) { Text("Export") }
+                                TextButton(enabled = !busy, onClick = {
+                                    val docUri = activeUri
+                                    val targetPage = (imagePage.toIntOrNull() ?: 1) - 1
+                                    if (docUri != null) {
+                                        showEmbeddedImageDialog = false
+                                        runOperation("Removing embedded image") {
+                                            engine.deleteEmbeddedImage(docUri, targetPage, item.resourceName, item.occurrence)
+                                        }
+                                    }
+                                }) { Text("Delete") }
                             }
                         }
                     }
@@ -1689,12 +1704,15 @@ private fun PdfPagePreview(
     engine: PdfEngine? = null,
     onTextTap: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
     onTextSelection: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
-    onSelectionError: (String) -> Unit = {}
+    onSelectionError: (String) -> Unit = {},
+    onSelectionMenuPosition: (Int, Int) -> Unit = { _, _ -> }
 ) {
     var bitmap by remember(uri, pageIndex, maxDimension) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var textLayout by remember(uri, pageIndex, selectionMode) { mutableStateOf<PdfPageTextLayout?>(null) }
     var anchorGlyph by remember(uri, pageIndex) { mutableStateOf<PdfTextGlyph?>(null) }
     var focusGlyph by remember(uri, pageIndex) { mutableStateOf<PdfTextGlyph?>(null) }
+    var pageWindowOrigin by remember(uri, pageIndex) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var pagePixelSize by remember(uri, pageIndex) { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(uri, pageIndex, selectionMode, longPressSelection, engine) {
         if ((selectionMode || longPressSelection) && engine != null) {
@@ -1731,13 +1749,30 @@ private fun PdfPagePreview(
             }
         }
     }
+    LaunchedEffect(anchorGlyph, focusGlyph, textLayout, pageWindowOrigin, pagePixelSize) {
+        val layout = textLayout
+        val first = anchorGlyph
+        val last = focusGlyph
+        if (layout != null && first != null && last != null && pagePixelSize.width > 0f && pagePixelSize.height > 0f) {
+            val start = if (first.start <= last.start) first else last
+            val end = if (first.start <= last.start) last else first
+            val x = pageWindowOrigin.x + (end.x + end.width) / layout.pageWidth * pagePixelSize.width
+            val y = pageWindowOrigin.y + end.top / layout.pageHeight * pagePixelSize.height
+            val menuX = (x + 10f).toInt().coerceAtLeast(8)
+            val menuY = (y - 36f).toInt().coerceAtLeast(48)
+            onSelectionMenuPosition(menuX, menuY)
+        }
+    }
     val image = bitmap
     Box(modifier, contentAlignment = Alignment.Center) {
         if (image == null) {
             Box(Modifier.fillMaxWidth().height(150.dp).background(Color.White), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
         } else {
             val pageAspectRatio = image.width.toFloat() / image.height.toFloat()
-            Box(Modifier.fillMaxWidth().aspectRatio(pageAspectRatio)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(pageAspectRatio).onGloballyPositioned { coordinates ->
+                pageWindowOrigin = coordinates.positionInWindow()
+                pagePixelSize = androidx.compose.ui.geometry.Size(coordinates.size.width.toFloat(), coordinates.size.height.toFloat())
+            }) {
                 Image(
                     image.asImageBitmap(),
                     contentDescription = "PDF page ${pageIndex + 1}",
@@ -1809,7 +1844,7 @@ private fun PdfPagePreview(
                             }
                             .pointerInput(layout, pageIndex, anchorGlyph, focusGlyph, longPressSelection) {
                                 if (longPressSelection && anchorGlyph != null && focusGlyph != null) {
-                                    var draggingStartHandle = false
+                                    var activeHandle: Int? = null
                                     fun nearestGlyph(point: androidx.compose.ui.geometry.Offset): PdfTextGlyph? {
                                         val x = point.x / size.width * layout.pageWidth
                                         val y = point.y / size.height * layout.pageHeight
@@ -1829,8 +1864,8 @@ private fun PdfPagePreview(
                                     }
                                     detectDragGestures(
                                         onDragStart = { point ->
-                                            val first = anchorGlyph!!
-                                            val last = focusGlyph!!
+                                            val first = anchorGlyph ?: return@detectDragGestures
+                                            val last = focusGlyph ?: return@detectDragGestures
                                             val startGlyph = if (first.start <= last.start) first else last
                                             val endGlyph = if (first.start <= last.start) last else first
                                             val startPoint = androidx.compose.ui.geometry.Offset(
@@ -1841,20 +1876,39 @@ private fun PdfPagePreview(
                                                 (endGlyph.x + endGlyph.width) / layout.pageWidth * size.width,
                                                 (endGlyph.top + endGlyph.height) / layout.pageHeight * size.height
                                             )
-                                            draggingStartHandle = (point - startPoint).getDistance() <= (point - endPoint).getDistance()
+                                            val hitRadius = 32.dp.toPx()
+                                            val startDistance = (point - startPoint).getDistance()
+                                            val endDistance = (point - endPoint).getDistance()
+                                            activeHandle = when {
+                                                startDistance <= hitRadius && startDistance <= endDistance -> 0
+                                                endDistance <= hitRadius -> 1
+                                                else -> null
+                                            }
                                         },
                                         onDrag = { change, _ ->
-                                            val glyph = nearestGlyph(change.position)
-                                            if (glyph != null) {
-                                                if (draggingStartHandle) anchorGlyph = glyph else focusGlyph = glyph
-                                                val first = anchorGlyph ?: glyph
-                                                val last = focusGlyph ?: glyph
-                                                val start = minOf(first.start, last.start).coerceAtLeast(0)
-                                                val end = maxOf(first.end, last.end).coerceAtMost(layout.text.length)
-                                                if (end > start) onTextSelection(pageIndex, start, end, layout.text.substring(start, end))
+                                            if (activeHandle != null) {
+                                                val glyph = nearestGlyph(change.position)
+                                                if (glyph != null) {
+                                                    if (activeHandle == 0) anchorGlyph = glyph else focusGlyph = glyph
+                                                    // If the dragged endpoint crosses the opposite endpoint, swap their
+                                                    // logical roles while retaining the same physical handle under the finger.
+                                                    if ((anchorGlyph?.start ?: 0) > (focusGlyph?.start ?: 0)) {
+                                                        val crossed = anchorGlyph
+                                                        anchorGlyph = focusGlyph
+                                                        focusGlyph = crossed
+                                                        activeHandle = if (activeHandle == 0) 1 else 0
+                                                    }
+                                                    val first = anchorGlyph ?: glyph
+                                                    val last = focusGlyph ?: glyph
+                                                    val start = minOf(first.start, last.start).coerceAtLeast(0)
+                                                    val end = maxOf(first.end, last.end).coerceAtMost(layout.text.length)
+                                                    if (end > start) onTextSelection(pageIndex, start, end, layout.text.substring(start, end))
+                                                    change.consume()
+                                                }
                                             }
-                                            change.consume()
-                                        }
+                                        },
+                                        onDragEnd = { activeHandle = null },
+                                        onDragCancel = { activeHandle = null }
                                     )
                                 }
                             }
