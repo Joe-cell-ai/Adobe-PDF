@@ -1659,32 +1659,41 @@ private fun PdfHome() {
                 if (hasSelection) {
                     val selected = selectedTextValue.text.substring(selection.min, selection.max)
                     Text("Selected: ${selected.take(120)}", color = Accent, fontSize = 11.sp, maxLines = 2)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = {
-                            clipboardManager.setText(AnnotatedString(selected))
-                            message = "Selected text copied."
-                        }) { Text("Copy") }
-                        TextButton(enabled = !busy, onClick = {
-                            val uri = activeUri
-                            if (uri != null) {
-                                showTextSelectionDialog = false
-                                runOperation("Highlighting selected text") { engine.addTextMarkupForSelection(uri, selectedPageIndex, selection.min, selection.max, "highlight") }
-                            }
-                        }) { Text("Highlight") }
-                        TextButton(enabled = !busy, onClick = {
-                            val uri = activeUri
-                            if (uri != null) {
-                                showTextSelectionDialog = false
-                                runOperation("Underlining selected text") { engine.addTextMarkupForSelection(uri, selectedPageIndex, selection.min, selection.max, "underline") }
-                            }
-                        }) { Text("Underline") }
-                        TextButton(enabled = !busy, onClick = {
-                            val uri = activeUri
-                            if (uri != null) {
-                                showTextSelectionDialog = false
-                                runOperation("Striking through selected text") { engine.addTextMarkupForSelection(uri, selectedPageIndex, selection.min, selection.max, "strikethrough") }
-                            }
-                        }) { Text("Strikethrough") }
+                    Surface(
+                        Modifier.fillMaxWidth(),
+                        color = Color.White,
+                        shape = RoundedCornerShape(24.dp),
+                        shadowElevation = 8.dp,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE6E6E6))
+                    ) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                clipboardManager.setText(AnnotatedString(selected))
+                                message = "Selected text copied."
+                            }) { Icon(Icons.Default.ContentCopy, null); Text("Copy") }
+                            TextButton(enabled = !busy, onClick = {
+                                val uri = activeUri
+                                if (uri != null) {
+                                    showTextSelectionDialog = false
+                                    runOperation("Highlighting selected text") { engine.addTextMarkupForSelection(uri, selectedPageIndex, selection.min, selection.max, "highlight") }
+                                }
+                            }) { Icon(Icons.Default.Highlight, null); Text("Highlight") }
+                            TextButton(enabled = !busy, onClick = {
+                                val uri = activeUri
+                                if (uri != null) {
+                                    showTextSelectionDialog = false
+                                    runOperation("Underlining selected text") { engine.addTextMarkupForSelection(uri, selectedPageIndex, selection.min, selection.max, "underline") }
+                                }
+                            }) { Icon(Icons.Default.FormatUnderlined, null); Text("Underline") }
+                            TextButton(enabled = !busy, onClick = {
+                                val uri = activeUri
+                                if (uri != null) {
+                                    showTextSelectionDialog = false
+                                    runOperation("Striking through selected text") { engine.addTextMarkupForSelection(uri, selectedPageIndex, selection.min, selection.max, "strikethrough") }
+                                }
+                            }) { Icon(Icons.Default.FormatStrikethrough, null); Text("Strikethrough") }
+                        }
                     }
                 }
             }
