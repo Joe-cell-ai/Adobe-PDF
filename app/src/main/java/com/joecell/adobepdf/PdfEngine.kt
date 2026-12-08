@@ -197,16 +197,22 @@ class PdfEngine(private val context: Context) {
     }
 
 
-    fun addTextOverlay(uri: Uri, text: String, pageIndex: Int = 0): File {
+    fun addTextOverlay(
+        uri: Uri, text: String, pageIndex: Int = 0,
+        xRatio: Float = 0.08f, yRatio: Float = 0.10f, fontSize: Float = 14f
+    ): File {
         require(text.isNotBlank()) { "Enter text to add." }
+        PdfEditorValidation.requireNormalizedPoint(xRatio, yRatio)
+        require(fontSize.isFinite() && fontSize in 6f..96f) { "Font size must be between 6 and 96 points." }
         val document = openDocument(uri)
         try {
             PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
             val page = document.getPage(pageIndex)
+            val box = page.cropBox
             PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true, true).use { stream ->
                 stream.beginText()
-                stream.setFont(PDType1Font.HELVETICA, 14f)
-                stream.newLineAtOffset(48f, page.mediaBox.height - 64f)
+                stream.setFont(PDType1Font.HELVETICA, fontSize)
+                stream.newLineAtOffset(box.lowerLeftX + box.width * xRatio, box.lowerLeftY + box.height * (1f - yRatio))
                 stream.showText(text.take(500))
                 stream.endText()
             }
