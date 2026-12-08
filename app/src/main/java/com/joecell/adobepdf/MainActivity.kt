@@ -151,6 +151,14 @@ private fun PdfHome() {
     var positionFontSize by remember { mutableStateOf("16") }
     var showRedactDialog by remember { mutableStateOf(false) }
     var showWhiteoutDialog by remember { mutableStateOf(false) }
+    var showTextReplaceDialog by remember { mutableStateOf(false) }
+    var replaceTextValue by remember { mutableStateOf("") }
+    var replaceTextPage by remember { mutableStateOf("1") }
+    var replaceTextLeft by remember { mutableStateOf("20") }
+    var replaceTextTop by remember { mutableStateOf("25") }
+    var replaceTextWidth by remember { mutableStateOf("60") }
+    var replaceTextHeight by remember { mutableStateOf("8") }
+    var replaceTextFontSize by remember { mutableStateOf("14") }
     var showMarkupDialog by remember { mutableStateOf(false) }
     var markupType by remember { mutableStateOf("Underline") }
     var markupPage by remember { mutableStateOf("1") }
@@ -598,7 +606,7 @@ private fun PdfHome() {
                         onDismissRequest = { showMoreTools = false },
                         title = { Text("More tools") },
                         text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("Organize pages", "Add text", "Add image", "Position text", "Edit annotations", "Create form field", "Whiteout", "Underline", "Strikethrough", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
+                            listOf("Organize pages", "Add text", "Add image", "Position text", "Edit annotations", "Create form field", "Replace existing text", "Whiteout", "Underline", "Strikethrough", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
                                 TextButton(onClick = {
                                     showMoreTools = false
                                     when (item) {
@@ -606,6 +614,10 @@ private fun PdfHome() {
                                         "Add text" -> showTextDialog = true
                                         "Add image" -> showImagePlacementDialog = true
                                         "Position text" -> showPositionDialog = true
+                                        "Replace existing text" -> {
+                                            replaceTextPage = "1"
+                                            showTextReplaceDialog = true
+                                        }
                                         "Create form field" -> {
                                             newFormFieldPage = "1"
                                             newFormFieldName = "field_${System.currentTimeMillis() % 100000}"
@@ -1103,6 +1115,46 @@ private fun PdfHome() {
             }
         }) { Text("Apply $markupType") } },
         dismissButton = { TextButton(onClick = { showMarkupDialog = false }) { Text("Cancel") } }
+    )
+
+    if (showTextReplaceDialog) AlertDialog(
+        onDismissRequest = { showTextReplaceDialog = false },
+        title = { Text("Replace visible PDF text") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(value = replaceTextValue, onValueChange = { replaceTextValue = it },
+                label = { Text("Replacement text") }, minLines = 2)
+            OutlinedTextField(value = replaceTextPage, onValueChange = { replaceTextPage = it },
+                label = { Text("Page number") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = replaceTextLeft, onValueChange = { replaceTextLeft = it },
+                    label = { Text("Left %") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = replaceTextTop, onValueChange = { replaceTextTop = it },
+                    label = { Text("Top %") }, modifier = Modifier.weight(1f), singleLine = true)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = replaceTextWidth, onValueChange = { replaceTextWidth = it },
+                    label = { Text("Width %") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = replaceTextHeight, onValueChange = { replaceTextHeight = it },
+                    label = { Text("Height %") }, modifier = Modifier.weight(1f), singleLine = true)
+            }
+            OutlinedTextField(value = replaceTextFontSize, onValueChange = { replaceTextFontSize = it },
+                label = { Text("Font size (pt)") }, singleLine = true)
+            Text("This visually covers the selected area and writes replacement text. For safe removal, the PDF pages are flattened to images; selectable text, vector objects, links and form fields are not retained.", color = Color(0xFF9A5B00), fontSize = 12.sp)
+        } },
+        confirmButton = { TextButton(onClick = {
+            showTextReplaceDialog = false
+            activeUri?.let { uri ->
+                runOperation("Replacing visible text") {
+                    engine.replaceTextRegion(uri, (replaceTextPage.toIntOrNull() ?: 1) - 1,
+                        (replaceTextLeft.toFloatOrNull() ?: 20f) / 100f,
+                        (replaceTextTop.toFloatOrNull() ?: 25f) / 100f,
+                        (replaceTextWidth.toFloatOrNull() ?: 60f) / 100f,
+                        (replaceTextHeight.toFloatOrNull() ?: 8f) / 100f,
+                        replaceTextValue, replaceTextFontSize.toFloatOrNull() ?: 14f)
+                }
+            }
+        }) { Text("Replace text") } },
+        dismissButton = { TextButton(onClick = { showTextReplaceDialog = false }) { Text("Cancel") } }
     )
 
     if (showWhiteoutDialog) AlertDialog(
