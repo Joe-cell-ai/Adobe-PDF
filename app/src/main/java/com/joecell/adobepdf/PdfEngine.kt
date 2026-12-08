@@ -242,6 +242,35 @@ class PdfEngine(private val context: Context) {
         } finally { document.close() }
     }
 
+    /** Add a selectable PDF text-markup annotation over a normalized page rectangle. */
+    fun addTextMarkup(uri: Uri, pageIndex: Int, left: Float, top: Float, width: Float, height: Float, subtype: String): File {
+        PdfEditorValidation.requireNormalizedRectangle(left, top, width, height)
+        val annotationSubtype = when (subtype.lowercase()) {
+            "underline" -> "Underline"
+            "strikethrough" -> "StrikeOut"
+            else -> error("Unsupported text markup type.")
+        }
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val page = document.getPage(pageIndex)
+            val box = page.cropBox
+            val x0 = box.lowerLeftX + left * box.width
+            val x1 = x0 + width * box.width
+            val yTop = box.lowerLeftY + (1f - top) * box.height
+            val yBottom = yTop - height * box.height
+            val annotation = PDAnnotationTextMarkup(annotationSubtype).apply {
+                rectangle = PDRectangle(x0, yBottom, x1 - x0, yTop - yBottom)
+                quadPoints = floatArrayOf(x0, yTop, x1, yTop, x0, yBottom, x1, yBottom)
+                contents = if (annotationSubtype == "Underline") "Underline" else "Strikethrough"
+            }
+            page.annotations.add(annotation)
+            return saveEdited(document, annotationSubtype.lowercase())
+        } finally {
+            document.close()
+        }
+    }
+
     fun addHighlight(uri: Uri, pageIndex: Int = 0): File {
         val document = openDocument(uri)
         try {
