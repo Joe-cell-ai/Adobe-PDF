@@ -336,7 +336,6 @@ private fun PdfHome() {
                 val callback = object : ActionMode.Callback2() {
                     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                         menu.add(Menu.NONE, 1, 0, "Copy").apply {
-                            setIcon(android.R.drawable.ic_menu_copy)
                             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                         }
                         menu.add(Menu.NONE, 2, 1, "Highlight")
@@ -351,7 +350,7 @@ private fun PdfHome() {
                     override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
 
                     override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-                        val docUri = activeUri ?: uri
+                        val docUri = activeUri ?: selected.firstOrNull() ?: return false
                         val page = selectedPdfTextPage
                         val start = selectedPdfTextStart
                         val end = selectedPdfTextEnd
