@@ -682,6 +682,35 @@ class PdfEngine(private val context: Context) {
         }
     }
 
+    /**
+     * Visually cover a normalized page region with white, matching Sejda's Whiteout tool.
+     * This is not secure redaction: underlying PDF objects may remain extractable.
+     */
+    fun whiteoutRegion(uri: Uri, pageIndex: Int, left: Float, top: Float, width: Float, height: Float): File {
+        require(pageIndex >= 0) { "Page index is invalid." }
+        PdfEditorValidation.requireNormalizedRectangle(left, top, width, height)
+        val document = openDocument(uri)
+        try {
+            require(pageIndex < document.numberOfPages) { "Page not found." }
+            val page = document.getPage(pageIndex)
+            val box = page.cropBox
+            val rectX = box.lowerLeftX + left * box.width
+            val rectY = box.lowerLeftY + (1f - top - height) * box.height
+            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(
+                document, page,
+                com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND,
+                true, true
+            ).use { stream ->
+                stream.setNonStrokingColor(255, 255, 255)
+                stream.addRect(rectX, rectY, width * box.width, height * box.height)
+                stream.fill()
+            }
+            return saveEdited(document, "whiteout")
+        } finally {
+            document.close()
+        }
+    }
+
     /** Crop every page to a normalized rectangle measured from the visible top-left. */
     fun cropPages(uri: Uri, left: Float, top: Float, right: Float, bottom: Float): File {
         require(left >= 0f && top >= 0f && right <= 1f && bottom <= 1f && right - left >= 0.05f && bottom - top >= 0.05f) {

@@ -137,6 +137,12 @@ private fun PdfHome() {
     var positionPage by remember { mutableStateOf("1") }
     var positionFontSize by remember { mutableStateOf("16") }
     var showRedactDialog by remember { mutableStateOf(false) }
+    var showWhiteoutDialog by remember { mutableStateOf(false) }
+    var whiteoutPage by remember { mutableStateOf("1") }
+    var whiteoutLeft by remember { mutableStateOf("25") }
+    var whiteoutTop by remember { mutableStateOf("25") }
+    var whiteoutWidth by remember { mutableStateOf("35") }
+    var whiteoutHeight by remember { mutableStateOf("12") }
     var redactLeft by remember { mutableStateOf("25") }
     var redactTop by remember { mutableStateOf("25") }
     var redactWidth by remember { mutableStateOf("35") }
@@ -563,7 +569,7 @@ private fun PdfHome() {
                         onDismissRequest = { showMoreTools = false },
                         title = { Text("More tools") },
                         text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("Organize pages", "Add text", "Add image", "Position text", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
+                            listOf("Organize pages", "Add text", "Add image", "Position text", "Whiteout", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
                                 TextButton(onClick = {
                                     showMoreTools = false
                                     when (item) {
@@ -972,6 +978,34 @@ private fun PdfHome() {
             }
         }) { Text("Place text") } },
         dismissButton = { TextButton(onClick = { showPositionDialog = false }) { Text("Cancel") } }
+    )
+
+    if (showWhiteoutDialog) AlertDialog(
+        onDismissRequest = { showWhiteoutDialog = false },
+        title = { Text("Whiteout PDF region") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(value = whiteoutPage, onValueChange = { whiteoutPage = it }, label = { Text("Page number") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = whiteoutLeft, onValueChange = { whiteoutLeft = it }, label = { Text("Left %") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = whiteoutTop, onValueChange = { whiteoutTop = it }, label = { Text("Top %") }, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = whiteoutWidth, onValueChange = { whiteoutWidth = it }, label = { Text("Width %") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = whiteoutHeight, onValueChange = { whiteoutHeight = it }, label = { Text("Height %") }, modifier = Modifier.weight(1f))
+            }
+            Text("Covers the selected area with white. This is visual whiteout, not secure redaction; hidden source content may remain extractable.", color = Color(0xFF9A5B00), fontSize = 12.sp)
+        } },
+        confirmButton = { TextButton(onClick = {
+            showWhiteoutDialog = false
+            activeUri?.let { uri ->
+                runOperation("Applying whiteout") {
+                    engine.whiteoutRegion(uri, (whiteoutPage.toIntOrNull() ?: 1) - 1,
+                        (whiteoutLeft.toFloatOrNull() ?: 25f) / 100f, (whiteoutTop.toFloatOrNull() ?: 25f) / 100f,
+                        (whiteoutWidth.toFloatOrNull() ?: 35f) / 100f, (whiteoutHeight.toFloatOrNull() ?: 12f) / 100f)
+                }
+            }
+        }) { Text("Apply whiteout") } },
+        dismissButton = { TextButton(onClick = { showWhiteoutDialog = false }) { Text("Cancel") } }
     )
 
     if (showRedactDialog) AlertDialog(
