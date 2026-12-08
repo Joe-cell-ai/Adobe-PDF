@@ -787,6 +787,9 @@ private fun PdfHome() {
                                                     .onFailure { message = it.message ?: "Could not load annotations." }
                                             }
                                         }
+                                        "Whiteout" -> showWhiteoutDialog = true
+                                        "Underline" -> { markupType = "Underline"; showMarkupDialog = true }
+                                        "Strikethrough" -> { markupType = "Strikethrough"; showMarkupDialog = true }
                                         "Redact" -> showRedactDialog = true
                                         "Crop" -> showCropDialog = true
                                         "Merge PDFs" -> pickManyForMerge.launch(arrayOf("application/pdf"))
