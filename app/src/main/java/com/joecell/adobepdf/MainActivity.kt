@@ -416,9 +416,10 @@ private fun PdfHome() {
                 replaceEmbeddedImage -> {
                     val targetPage = (imagePage.toIntOrNull() ?: 1) - 1
                     val resource = embeddedImageName
+                    val occurrence = embeddedImageOccurrence
                     replaceEmbeddedImage = false
                     runOperation("Replacing embedded PDF image") {
-                        engine.replaceEmbeddedImage(documentUri, imageUri, targetPage, resource)
+                        engine.replaceEmbeddedImage(documentUri, imageUri, targetPage, resource, occurrence)
                     }
                 }
                 replaceImageArea -> runOperation("Replacing image region") {
