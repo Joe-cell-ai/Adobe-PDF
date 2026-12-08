@@ -649,7 +649,7 @@ private fun PdfHome() {
                         }
                     }
                     if (selectedPdfTextStart >= 0 && selectedPdfTextEnd > selectedPdfTextStart && selectedPdfText.isNotBlank()) {
-                        Surface(color = Color.White, shadowElevation = 12.dp) {
+                        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = {
@@ -713,12 +713,12 @@ private fun PdfHome() {
                         onDismissRequest = { showEditorWorkspace = false },
                         properties = DialogProperties(usePlatformDefaultWidth = false)
                     ) {
-                        Surface(Modifier.fillMaxSize(), color = Color.White) {
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text("Edit PDF", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
+                                        Text("Edit PDF", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                         Text("Editing tools for the open document", fontSize = 12.sp, color = Color.Gray)
                                     }
                                     IconButton(onClick = { showEditorWorkspace = false }) { Icon(Icons.Default.Close, "Close editor") }
@@ -785,7 +785,7 @@ private fun PdfHome() {
                                         }, modifier = Modifier.fillMaxWidth()) {
                                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    Text(label, fontWeight = FontWeight.SemiBold, color = Ink)
+                                                    Text(label, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                                     Text(detail, fontSize = 11.sp, color = Color.Gray)
                                                 }
                                                 Icon(Icons.Default.ChevronRight, null, tint = Accent)
