@@ -712,94 +712,22 @@ private fun PdfHome() {
                             AcrobatBottomTool("More tools", Icons.Default.Dashboard, activeBottomTool == "More tools") { activeBottomTool = "More tools"; showMoreTools = true }
                         }
                     }
-                    if (showEditorWorkspace) Dialog(
-                        onDismissRequest = { showEditorWorkspace = false },
-                        properties = DialogProperties(usePlatformDefaultWidth = false)
-                    ) {
-                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Edit PDF", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                        Text("Editing tools for the open document", fontSize = 12.sp, color = Color.Gray)
-                                    }
-                                    IconButton(onClick = { showEditorWorkspace = false }) { Icon(Icons.Default.Close, "Close editor") }
+                    if (showEditorWorkspace) {
+                        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Edit", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+                                    TextButton(onClick = { showTextDialog = true }) { Icon(Icons.Default.TextFields, null); Text("Text") }
+                                    TextButton(onClick = { showImagePlacementDialog = true }) { Icon(Icons.Default.Image, null); Text("Images") }
+                                    TextButton(onClick = { signatureStrokes = emptyList(); showDrawnSignatureDialog = true }) { Icon(Icons.Default.Draw, null); Text("Sign") }
+                                    TextButton(onClick = { showWhiteoutDialog = true }) { Icon(Icons.Default.Rectangle, null); Text("Whiteout") }
+                                    TextButton(onClick = { showHighlightDialog = true }) { Icon(Icons.Default.Highlight, null); Text("Annotate") }
+                                    TextButton(onClick = { showMoreTools = true }) { Icon(Icons.Default.MoreHoriz, null); Text("More") }
+                                    IconButton(onClick = { showEditorWorkspace = false; activeBottomTool = "Edit PDF" }) { Icon(Icons.Default.Close, "Close editor") }
                                 }
-                                HorizontalDivider()
-                                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("Choose an operation. Each available tool edits a working copy; save the result to keep your changes.", color = Color.Gray, fontSize = 12.sp)
-                                    listOf(
-                                        "Add text" to "Place new text on a page",
-                                        "Replace existing text" to "Cover a text region and add replacement text (flattened output)",
-                                        "Edit existing text object" to "Edit a supported existing PDF text object without flattening",
-                                        "Add image" to "Insert an image with position and size controls",
-                                        "Replace image region" to "Cover and replace a page area (flattened output)",
-                                        "Replace embedded image" to "Replace an existing PDF image object in place",
-                                        "Edit annotations" to "Select, reposition or delete annotations",
-                                        "Create form field" to "Add an interactive text field",
-                                        "Draw signature" to "Place a handwritten signature",
-                                        "Organize pages" to "Reorder, rotate, extract or delete pages",
-                                        "More PDF tools" to "Open the complete tools list"
-                                    ).forEach { (label, detail) ->
-                                        OutlinedButton(onClick = {
-                                            showEditorWorkspace = false
-                                            when (label) {
-                                                "Add text" -> showTextDialog = true
-                                                "Replace existing text" -> { replaceTextPage = "1"; showTextReplaceDialog = true }
-                                                "Edit existing text object" -> {
-                                                    existingTextPage = if (selectedPdfTextPage >= 0) (selectedPdfTextPage + 1).toString() else "1"
-                                                    existingTextOriginal = selectedPdfText
-                                                    existingTextReplacement = ""
-                                                    showTextObjectEditDialog = true
-                                                }
-                                                "Add image" -> showImagePlacementDialog = true
-                                                "Replace image region" -> { replaceImageArea = true; showImagePlacementDialog = true }
-                                                "Replace embedded image" -> {
-                                                    val targetPage = (imagePage.toIntOrNull() ?: 1) - 1
-                                                    scope.launch {
-                                                        runCatching { withContext(Dispatchers.IO) { engine.listEmbeddedImages(activeUri ?: uri, targetPage) } }
-                                                            .onSuccess { items ->
-                                                                embeddedImageItems = items
-                                                                if (items.isEmpty()) message = "No replaceable embedded images found on page ${targetPage + 1}."
-                                                                else showEmbeddedImageDialog = true
-                                                            }
-                                                            .onFailure { message = it.message ?: "Could not inspect page images." }
-                                                    }
-                                                }
-                                                "Edit annotations" -> {
-                                                    annotationPage = "1"; annotationIndex = 0
-                                                    scope.launch {
-                                                        val docUri = activeUri ?: uri
-                                                        runCatching { withContext(Dispatchers.IO) { engine.listPageAnnotations(docUri, 0) } }
-                                                            .onSuccess { items ->
-                                                                annotationItems = items
-                                                                if (items.isEmpty()) message = "No annotations found on page 1."
-                                                                else { val first = items.first(); annotationX = first.x.toString(); annotationY = first.y.toString(); annotationWidth = first.width.toString(); annotationHeight = first.height.toString(); showAnnotationDialog = true }
-                                                            }.onFailure { message = it.message ?: "Could not load annotations." }
-                                                    }
-                                                }
-                                                "Create form field" -> { newFormFieldPage = "1"; newFormFieldName = "field_${System.currentTimeMillis() % 100000}"; showCreateFormFieldDialog = true }
-                                                "Draw signature" -> { signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
-                                                "Organize pages" -> screen = PdfScreen.ORGANIZER
-                                                "More PDF tools" -> showMoreTools = true
-                                            }
-                                        }, modifier = Modifier.fillMaxWidth()) {
-                                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    Text(label, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                                    Text(detail, fontSize = 11.sp, color = Color.Gray)
-                                                }
-                                                Icon(Icons.Default.ChevronRight, null, tint = Accent)
-                                            }
-                                        }
-                                    }
-                                }
-                                HorizontalDivider()
-                                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.End) {
-                                    TextButton(onClick = { showEditorWorkspace = false }) { Text("Close") }
-                                }
+                                Text("Tap existing text to edit it, or choose a tool and tap the page to place new content.",
+                                    color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp))
                             }
                         }
                     }
