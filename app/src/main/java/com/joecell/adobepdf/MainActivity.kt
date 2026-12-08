@@ -378,7 +378,7 @@ private fun PdfHome() {
         if (launchUri == null || toolActionOnOpen.isBlank()) return@LaunchedEffect
         screen = PdfScreen.VIEWER
         when (toolActionOnOpen) {
-            "Edit PDF" -> message = "PDF editor ready. Use the editing tools above the document."
+            "Edit PDF" -> { showEditorWorkspace = true; activeBottomTool = "Edit PDF"; message = "Edit PDF workspace ready. Select existing text or choose an editing tool." }
             "Fill & Sign" -> showSignatureDialog = true
             "Add comments" -> showNoteDialog = true
             "Organize pages", "Split PDF" -> screen = PdfScreen.ORGANIZER
@@ -712,7 +712,7 @@ private fun PdfHome() {
                             }
                         }
                     }
-                    Surface(color = Color.White, shadowElevation = 10.dp) {
+                    if (!showEditorWorkspace) Surface(color = Color.White, shadowElevation = 10.dp) {
                         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 2.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                             AcrobatBottomTool("Edit PDF", Icons.Default.Edit, activeBottomTool == "Edit PDF") { activeBottomTool = "Edit PDF"; showEditorWorkspace = true }
@@ -728,7 +728,10 @@ private fun PdfHome() {
                             Column(Modifier.fillMaxWidth()) {
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Edit", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+                                    Text("Edit PDF", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+                                    TextButton(enabled = output != null && !busy, onClick = { output?.let { saveFile.launch(it.name) } }) {
+                                        Icon(Icons.Default.Save, null); Text("Save")
+                                    }
                                     TextButton(onClick = { showTextDialog = true }) { Icon(Icons.Default.TextFields, null); Text("Text") }
                                     TextButton(onClick = { showImagePlacementDialog = true }) { Icon(Icons.Default.Image, null); Text("Images") }
                                     TextButton(onClick = { signatureStrokes = emptyList(); showDrawnSignatureDialog = true }) { Icon(Icons.Default.Draw, null); Text("Sign") }
