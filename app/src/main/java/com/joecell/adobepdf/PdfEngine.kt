@@ -21,6 +21,9 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationTextMarkup
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField
+import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
@@ -868,6 +871,54 @@ class PdfEngine(private val context: Context) {
         try {
             val form = document.documentCatalog.acroForm ?: return emptyList()
             return form.fields.mapNotNull { it.fullyQualifiedName }.sorted()
+        } finally { document.close() }
+    }
+
+    /**
+     * Add a real interactive text form field to a page. Coordinates and dimensions
+     * are normalized from the page's top-left corner; field remains editable in PDF readers.
+     */
+    fun addTextFormField(
+        uri: Uri, fieldName: String, pageIndex: Int,
+        left: Float, top: Float, width: Float, height: Float,
+        fontSize: Float = 11f
+    ): File {
+        require(fieldName.isNotBlank() && fieldName.matches(Regex("[A-Za-z][A-Za-z0-9_.-]{0,63}"))) {
+            "Use a field name beginning with a letter and containing only letters, numbers, dots, dashes or underscores."
+        }
+        PdfEditorValidation.requireNormalizedRectangle(left, top, width, height)
+        require(fontSize.isFinite() && fontSize in 6f..36f) { "Field font size must be between 6 and 36 points." }
+        val document = openDocument(uri)
+        try {
+            PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
+            val form = document.documentCatalog.acroForm ?: PDAcroForm(document).also {
+                document.documentCatalog.acroForm = it
+                it.defaultResources = PDResources()
+                it.defaultResources!!.put(COSName.getPDFName("Helv"), PDType1Font.HELVETICA)
+            }
+            require(form.getField(fieldName) == null) { "A form field with this name already exists." }
+            if (form.defaultResources == null) {
+                form.defaultResources = PDResources()
+                form.defaultResources!!.put(COSName.getPDFName("Helv"), PDType1Font.HELVETICA)
+            }
+            val field = PDTextField(form)
+            field.partialName = fieldName
+            field.defaultAppearance = "/Helv ${fontSize} Tf 0 g"
+            val page = document.getPage(pageIndex)
+            val box = page.cropBox
+            val rect = PDRectangle(
+                box.lowerLeftX + box.width * left,
+                box.lowerLeftY + box.height * (1f - top - height),
+                box.width * width,
+                box.height * height
+            )
+            val widget = field.widgets.first()
+            widget.rectangle = rect
+            widget.page = page
+            page.annotations.add(widget)
+            form.fields.add(field)
+            form.needAppearances = true
+            return saveEdited(document, "form_field_added")
         } finally { document.close() }
     }
 
