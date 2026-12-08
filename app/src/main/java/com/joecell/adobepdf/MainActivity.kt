@@ -106,6 +106,10 @@ private fun PdfHome() {
     var showSignatureDialog by remember { mutableStateOf(false) }
     var signatureText by remember { mutableStateOf("") }
     var signaturePage by remember { mutableStateOf("1") }
+    var signatureLeft by remember { mutableStateOf("8") }
+    var signatureTop by remember { mutableStateOf("72") }
+    var signatureWidth by remember { mutableStateOf("32") }
+    var signatureHeight by remember { mutableStateOf("12") }
     var notePage by remember { mutableStateOf("1") }
     var highlightPage by remember { mutableStateOf("1") }
     var showHighlightDialog by remember { mutableStateOf(false) }
@@ -964,7 +968,19 @@ private fun PdfHome() {
         title = { Text("Draw your signature") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = signaturePage, onValueChange = { signaturePage = it }, label = { Text("Page number") }, singleLine = true)
-            Text("Sign in the box below to add your signature to that page.", color = Color.Gray, fontSize = 12.sp)
+            Text("Draw below, then choose where the signature should appear and its size on the PDF page.", color = Color.Gray, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = signatureLeft, onValueChange = { signatureLeft = it },
+                    label = { Text("Left %") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = signatureTop, onValueChange = { signatureTop = it },
+                    label = { Text("Top %") }, modifier = Modifier.weight(1f), singleLine = true)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = signatureWidth, onValueChange = { signatureWidth = it },
+                    label = { Text("Width %") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = signatureHeight, onValueChange = { signatureHeight = it },
+                    label = { Text("Height %") }, modifier = Modifier.weight(1f), singleLine = true)
+            }
             Canvas(
                 modifier = Modifier.fillMaxWidth().height(150.dp)
                     .background(Color(0xFFF7F9FF), RoundedCornerShape(10.dp))
@@ -999,7 +1015,7 @@ private fun PdfHome() {
         confirmButton = { TextButton(enabled = signatureStrokes.sumOf { it.size } > 1, onClick = {
             showDrawnSignatureDialog = false
             activeUri?.let { uri ->
-                runOperation("Adding handwritten signature") { engine.addDrawnSignature(uri, (signaturePage.toIntOrNull() ?: 1) - 1, signatureStrokes) }
+                runOperation("Adding handwritten signature") { engine.addDrawnSignature(uri, (signaturePage.toIntOrNull() ?: 1) - 1, signatureStrokes, (signatureLeft.toFloatOrNull() ?: 8f) / 100f, (signatureTop.toFloatOrNull() ?: 72f) / 100f, (signatureWidth.toFloatOrNull() ?: 32f) / 100f, (signatureHeight.toFloatOrNull() ?: 12f) / 100f) }
             }
         }) { Text("Add signature") } },
         dismissButton = { TextButton(onClick = { showDrawnSignatureDialog = false }) { Text("Cancel") } }
