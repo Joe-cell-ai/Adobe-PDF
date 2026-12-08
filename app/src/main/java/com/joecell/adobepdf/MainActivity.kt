@@ -625,7 +625,18 @@ private fun PdfHome() {
                                 uri, index, 2400, Modifier.fillMaxWidth(),
                                 selectionMode = textSelectionMode,
                                 longPressSelection = true,
+                                editMode = showEditorWorkspace,
                                 engine = engine,
+                                onTextTap = { page, start, end, text ->
+                                    selectedPdfTextPage = page
+                                    selectedPdfTextStart = start
+                                    selectedPdfTextEnd = end
+                                    selectedPdfText = text
+                                    existingTextPage = (page + 1).toString()
+                                    existingTextOriginal = text
+                                    existingTextReplacement = ""
+                                    showTextObjectEditDialog = true
+                                },
                                 onTextSelection = { page, start, end, text ->
                                     selectedPdfTextPage = page
                                     selectedPdfTextStart = start
@@ -1665,7 +1676,9 @@ private fun PdfPagePreview(
     uri: Uri, pageIndex: Int, maxDimension: Int, modifier: Modifier = Modifier,
     selectionMode: Boolean = false,
     longPressSelection: Boolean = false,
+    editMode: Boolean = false,
     engine: PdfEngine? = null,
+    onTextTap: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
     onTextSelection: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
     onSelectionError: (String) -> Unit = {}
 ) {
@@ -1728,7 +1741,32 @@ private fun PdfPagePreview(
                         Modifier.fillMaxSize()
                             .pointerInput(layout, pageIndex, longPressSelection) {
                                 if (longPressSelection) {
-                                    detectTapGestures(onLongPress = { point ->
+                                    detectTapGestures(
+                                        onTap = { point ->
+                                            if (editMode) {
+                                                val x = point.x / size.width * layout.pageWidth
+                                                val y = point.y / size.height * layout.pageHeight
+                                                val glyph = layout.glyphs.minByOrNull { candidate ->
+                                                    val dx = when {
+                                                        x < candidate.x -> candidate.x - x
+                                                        x > candidate.x + candidate.width -> x - (candidate.x + candidate.width)
+                                                        else -> 0f
+                                                    }
+                                                    val dy = when {
+                                                        y < candidate.top -> candidate.top - y
+                                                        y > candidate.top + candidate.height -> y - (candidate.top + candidate.height)
+                                                        else -> 0f
+                                                    }
+                                                    dx * dx + dy * dy
+                                                }
+                                                if (glyph != null) {
+                                                    val start = glyph.start.coerceIn(0, layout.text.length)
+                                                    val end = glyph.end.coerceIn(start, layout.text.length)
+                                                    if (end > start) onTextTap(pageIndex, start, end, layout.text.substring(start, end))
+                                                }
+                                            }
+                                        },
+                                        onLongPress = { point ->
                                         val x = point.x / size.width * layout.pageWidth
                                         val y = point.y / size.height * layout.pageHeight
                                         val glyph = layout.glyphs.minByOrNull { candidate ->
