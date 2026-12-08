@@ -1182,7 +1182,28 @@ private fun PdfHome() {
                         }
                     }
                 }
-                OutlinedTextField(value = annotationPage, onValueChange = { annotationPage = it }, label = { Text("Page number (reload using More tools)") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(value = annotationPage, onValueChange = { annotationPage = it }, label = { Text("Page number") }, modifier = Modifier.weight(1f), singleLine = true)
+                    TextButton(onClick = {
+                        val targetPage = (annotationPage.toIntOrNull() ?: 0) - 1
+                        val docUri = activeUri
+                        if (docUri != null && targetPage >= 0 && targetPage < pageCount) scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { engine.listPageAnnotations(docUri, targetPage) } }
+                                .onSuccess { items ->
+                                    annotationItems = items
+                                    annotationIndex = 0
+                                    items.firstOrNull()?.let { item ->
+                                        annotationX = item.x.toString()
+                                        annotationY = item.y.toString()
+                                        annotationWidth = item.width.toString()
+                                        annotationHeight = item.height.toString()
+                                    }
+                                    if (items.isEmpty()) message = "No annotations found on page ${targetPage + 1}."
+                                }
+                                .onFailure { message = it.message ?: "Could not load annotations." }
+                        } else message = "Enter a valid page number."
+                    }) { Text("Load page") }
+                }
                 OutlinedTextField(value = annotationX, onValueChange = { annotationX = it }, label = { Text("X (PDF points)") }, singleLine = true)
                 OutlinedTextField(value = annotationY, onValueChange = { annotationY = it }, label = { Text("Y (PDF points)") }, singleLine = true)
                 OutlinedTextField(value = annotationWidth, onValueChange = { annotationWidth = it }, label = { Text("Width (points)") }, singleLine = true)
