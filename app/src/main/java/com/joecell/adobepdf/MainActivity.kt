@@ -177,6 +177,10 @@ private fun PdfHome() {
     var replaceTextFontSize by remember { mutableStateOf("14") }
     var showMarkupDialog by remember { mutableStateOf(false) }
     var showTextSelectionDialog by remember { mutableStateOf(false) }
+    var showTextObjectEditDialog by remember { mutableStateOf(false) }
+    var existingTextPage by remember { mutableStateOf("1") }
+    var existingTextOriginal by remember { mutableStateOf("") }
+    var existingTextReplacement by remember { mutableStateOf("") }
     var selectedPageText by remember { mutableStateOf("") }
     var selectedPageIndex by remember { mutableIntStateOf(0) }
     var selectedPageNumber by remember { mutableStateOf("1") }
@@ -649,6 +653,7 @@ private fun PdfHome() {
                                 listOf(
                                     "Add text" to "Place new text on a page",
                                     "Replace existing text" to "Cover a text region and add replacement text",
+                                    "Edit existing text object" to "Change a simple existing PDF text object without flattening the page",
                                     "Add image" to "Insert an image with position and size controls",
                                     "Replace image region" to "Cover and replace a page area",
                                     "Replace embedded image" to "Replace an existing PDF image object in place",
@@ -663,6 +668,7 @@ private fun PdfHome() {
                                         when (label) {
                                             "Add text" -> showTextDialog = true
                                             "Replace existing text" -> { replaceTextPage = "1"; showTextReplaceDialog = true }
+                                            "Edit existing text object" -> { existingTextPage = "1"; existingTextOriginal = ""; existingTextReplacement = ""; showTextObjectEditDialog = true }
                                             "Add image" -> showImagePlacementDialog = true
                                             "Replace image region" -> { replaceImageArea = true; showImagePlacementDialog = true }
                                             "Replace embedded image" -> {
@@ -1459,6 +1465,37 @@ private fun PdfHome() {
     )
 
     val clipboardManager = LocalClipboardManager.current
+    if (showTextObjectEditDialog) AlertDialog(
+        onDismissRequest = { showTextObjectEditDialog = false },
+        title = { Text("Edit existing PDF text") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = existingTextPage, onValueChange = { existingTextPage = it }, label = { Text("Page number") }, singleLine = true)
+                OutlinedTextField(value = existingTextOriginal, onValueChange = { existingTextOriginal = it }, label = { Text("Exact existing text") }, minLines = 2)
+                OutlinedTextField(value = existingTextReplacement, onValueChange = { existingTextReplacement = it }, label = { Text("Replacement text") }, minLines = 2)
+                Text("This edits one exact, simple ASCII text-show object in the PDF content stream and preserves its existing font and position. It rejects complex or wider replacements instead of painting over the page.", color = Color.Gray, fontSize = 11.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && existingTextOriginal.isNotBlank() && existingTextReplacement.isNotBlank() &&
+                (existingTextPage.toIntOrNull() ?: 0) in 1..pageCount,
+                onClick = {
+                    val docUri = activeUri
+                    if (docUri != null) {
+                        val pageIndex = (existingTextPage.toIntOrNull() ?: 1) - 1
+                        val oldText = existingTextOriginal
+                        val newText = existingTextReplacement
+                        showTextObjectEditDialog = false
+                        runOperation("Editing existing PDF text") {
+                            engine.replaceSimpleTextObject(docUri, pageIndex, oldText, newText)
+                        }
+                    }
+                }
+            ) { Text("Apply text edit") }
+        },
+        dismissButton = { TextButton(onClick = { showTextObjectEditDialog = false }) { Text("Cancel") } }
+    )
+
     if (showEmbeddedImageDialog) AlertDialog(
         onDismissRequest = { showEmbeddedImageDialog = false },
         title = { Text("Replace embedded image") },
