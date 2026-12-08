@@ -626,7 +626,7 @@ private fun PdfHome() {
                                             "Add text" -> showTextDialog = true
                                             "Replace existing text" -> { replaceTextPage = "1"; showTextReplaceDialog = true }
                                             "Add image" -> showImagePlacementDialog = true
-                                            "Replace image region" -> showImageReplaceDialog = true
+                                            "Replace image region" -> { replaceImageArea = true; showImagePlacementDialog = true }
                                             "Edit annotations" -> {
                                                 annotationPage = "1"; annotationIndex = 0
                                                 scope.launch {
