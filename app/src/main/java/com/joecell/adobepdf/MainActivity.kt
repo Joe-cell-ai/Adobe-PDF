@@ -209,6 +209,7 @@ private fun PdfHome() {
     var documentSearchQuery by remember { mutableStateOf("") }
     var activeBottomTool by remember { mutableStateOf("Edit PDF") }
     var showMoreTools by remember { mutableStateOf(false) }
+    var showEditorWorkspace by remember { mutableStateOf(false) }
     var soundMuted by remember { mutableStateOf(true) }
     var showLiquidModeInfo by remember { mutableStateOf(false) }
 
@@ -594,7 +595,7 @@ private fun PdfHome() {
                     Surface(color = Color.White, shadowElevation = 10.dp) {
                         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 2.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                            AcrobatBottomTool("Edit PDF", Icons.Default.Edit, activeBottomTool == "Edit PDF") { activeBottomTool = "Edit PDF"; showMoreTools = true }
+                            AcrobatBottomTool("Edit PDF", Icons.Default.Edit, activeBottomTool == "Edit PDF") { activeBottomTool = "Edit PDF"; showEditorWorkspace = true }
                             AcrobatBottomTool("Comment", Icons.Default.Comment, activeBottomTool == "Comment") { activeBottomTool = "Comment"; showNoteDialog = true }
                             AcrobatBottomTool("Highlight", Icons.Default.Highlight, activeBottomTool == "Highlight") { activeBottomTool = "Highlight"; showHighlightDialog = true }
                             AcrobatBottomTool("Draw", Icons.Default.Draw, activeBottomTool == "Draw") { activeBottomTool = "Draw"; signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
@@ -602,6 +603,55 @@ private fun PdfHome() {
                             AcrobatBottomTool("More tools", Icons.Default.Dashboard, activeBottomTool == "More tools") { activeBottomTool = "More tools"; showMoreTools = true }
                         }
                     }
+                    if (showEditorWorkspace) AlertDialog(
+                        onDismissRequest = { showEditorWorkspace = false },
+                        title = { Text("Edit PDF") },
+                        text = {
+                            Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Choose an editing operation. Changes are applied to an editable copy; save the copy to keep them.", color = Color.Gray, fontSize = 12.sp)
+                                listOf(
+                                    "Add text" to "Place new text on a page",
+                                    "Replace existing text" to "Cover a text region and add replacement text",
+                                    "Add image" to "Insert an image with position and size controls",
+                                    "Replace image region" to "Replace a selected image area",
+                                    "Edit annotations" to "Select, reposition or delete annotations",
+                                    "Create form field" to "Add an interactive text field",
+                                    "Draw signature" to "Place a handwritten signature",
+                                    "Organize pages" to "Reorder, rotate, extract or delete pages",
+                                    "More PDF tools" to "Open the complete tools list"
+                                ).forEach { (label, detail) ->
+                                    OutlinedButton(onClick = {
+                                        showEditorWorkspace = false
+                                        when (label) {
+                                            "Add text" -> showTextDialog = true
+                                            "Replace existing text" -> { replaceTextPage = "1"; showTextReplaceDialog = true }
+                                            "Add image" -> showImagePlacementDialog = true
+                                            "Replace image region" -> showImageReplaceDialog = true
+                                            "Edit annotations" -> {
+                                                annotationPage = "1"; annotationIndex = 0
+                                                scope.launch {
+                                                    val docUri = activeUri ?: uri
+                                                    runCatching { withContext(Dispatchers.IO) { engine.listPageAnnotations(docUri, 0) } }
+                                                        .onSuccess { items ->
+                                                            annotationItems = items
+                                                            if (items.isEmpty()) message = "No annotations found on page 1."
+                                                            else { val first = items.first(); annotationX = first.x.toString(); annotationY = first.y.toString(); annotationWidth = first.width.toString(); annotationHeight = first.height.toString(); showAnnotationDialog = true }
+                                                        }.onFailure { message = it.message ?: "Could not load annotations." }
+                                                }
+                                            }
+                                            "Create form field" -> { newFormFieldPage = "1"; newFormFieldName = "field_${System.currentTimeMillis() % 100000}"; showCreateFormFieldDialog = true }
+                                            "Draw signature" -> { signatureStrokes = emptyList(); showDrawnSignatureDialog = true }
+                                            "Organize pages" -> screen = PdfScreen.ORGANIZER
+                                            "More PDF tools" -> showMoreTools = true
+                                        }
+                                    }, modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.fillMaxWidth()) { Text(label, fontWeight = FontWeight.SemiBold); Text(detail, fontSize = 11.sp, color = Color.Gray) }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { showEditorWorkspace = false }) { Text("Close") } }
+                    )
                     if (showMoreTools) AlertDialog(
                         onDismissRequest = { showMoreTools = false },
                         title = { Text("More tools") },
