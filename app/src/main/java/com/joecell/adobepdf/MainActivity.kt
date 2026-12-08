@@ -168,6 +168,13 @@ private fun PdfHome() {
     var formFieldNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var formFieldName by remember { mutableStateOf("") }
     var formFieldValue by remember { mutableStateOf("") }
+    var showCreateFormFieldDialog by remember { mutableStateOf(false) }
+    var newFormFieldName by remember { mutableStateOf("field_1") }
+    var newFormFieldPage by remember { mutableStateOf("1") }
+    var newFormFieldLeft by remember { mutableStateOf("10") }
+    var newFormFieldTop by remember { mutableStateOf("20") }
+    var newFormFieldWidth by remember { mutableStateOf("40") }
+    var newFormFieldHeight by remember { mutableStateOf("6") }
     var annotationItems by remember { mutableStateOf<List<PdfAnnotationInfo>>(emptyList()) }
     var annotationIndex by remember { mutableIntStateOf(0) }
     var annotationPage by remember { mutableStateOf("1") }
@@ -587,7 +594,7 @@ private fun PdfHome() {
                         onDismissRequest = { showMoreTools = false },
                         title = { Text("More tools") },
                         text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("Organize pages", "Add text", "Add image", "Position text", "Edit annotations", "Whiteout", "Underline", "Strikethrough", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
+                            listOf("Organize pages", "Add text", "Add image", "Position text", "Edit annotations", "Create form field", "Whiteout", "Underline", "Strikethrough", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
                                 TextButton(onClick = {
                                     showMoreTools = false
                                     when (item) {
@@ -595,6 +602,11 @@ private fun PdfHome() {
                                         "Add text" -> showTextDialog = true
                                         "Add image" -> showImagePlacementDialog = true
                                         "Position text" -> showPositionDialog = true
+                                        "Create form field" -> {
+                                            newFormFieldPage = "1"
+                                            newFormFieldName = "field_${System.currentTimeMillis() % 100000}"
+                                            showCreateFormFieldDialog = true
+                                        }
                                         "Edit annotations" -> {
                                             annotationPage = "1"
                                             annotationIndex = 0
@@ -1131,6 +1143,43 @@ private fun PdfHome() {
             }
         }) { Text("Redact permanently") } },
         dismissButton = { TextButton(onClick = { showRedactDialog = false }) { Text("Cancel") } }
+    )
+
+    if (showCreateFormFieldDialog) AlertDialog(
+        onDismissRequest = { showCreateFormFieldDialog = false },
+        title = { Text("Create interactive text field") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            OutlinedTextField(value = newFormFieldName, onValueChange = { newFormFieldName = it },
+                label = { Text("Field name") }, singleLine = true)
+            OutlinedTextField(value = newFormFieldPage, onValueChange = { newFormFieldPage = it },
+                label = { Text("Page number") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = newFormFieldLeft, onValueChange = { newFormFieldLeft = it },
+                    label = { Text("Left %") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = newFormFieldTop, onValueChange = { newFormFieldTop = it },
+                    label = { Text("Top %") }, modifier = Modifier.weight(1f), singleLine = true)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = newFormFieldWidth, onValueChange = { newFormFieldWidth = it },
+                    label = { Text("Width %") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = newFormFieldHeight, onValueChange = { newFormFieldHeight = it },
+                    label = { Text("Height %") }, modifier = Modifier.weight(1f), singleLine = true)
+            }
+            Text("Creates a real editable PDF text field. Coordinates are measured from the page's top-left corner.",
+                color = Color.Gray, fontSize = 12.sp)
+        } },
+        confirmButton = { TextButton(onClick = {
+            showCreateFormFieldDialog = false
+            activeUri?.let { uri -> runOperation("Creating form field") {
+                engine.addTextFormField(uri, newFormFieldName.trim(),
+                    (newFormFieldPage.toIntOrNull() ?: 1) - 1,
+                    (newFormFieldLeft.toFloatOrNull() ?: 10f) / 100f,
+                    (newFormFieldTop.toFloatOrNull() ?: 20f) / 100f,
+                    (newFormFieldWidth.toFloatOrNull() ?: 40f) / 100f,
+                    (newFormFieldHeight.toFloatOrNull() ?: 6f) / 100f)
+            } }
+        }) { Text("Create field") } },
+        dismissButton = { TextButton(onClick = { showCreateFormFieldDialog = false }) { Text("Cancel") } }
     )
 
     if (showFormDialog) AlertDialog(
