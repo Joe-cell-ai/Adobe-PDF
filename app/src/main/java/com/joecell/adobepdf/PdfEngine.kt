@@ -506,7 +506,8 @@ class PdfEngine(private val context: Context) {
                 (tokens.getOrNull(end + 1) as? Operator)?.name == "Q") {
                 "The selected image draw could not be isolated safely; neighbouring content was left unchanged."
             }
-            repeat(end - start + 1) { tokens.removeAt(start) }
+            // Remove the matching Q as well as q/cm/Do, keeping the surrounding graphics-state stack balanced.
+            repeat(end - start + 2) { tokens.removeAt(start) }
             val rewritten = PDStream(document)
             rewritten.createOutputStream().use { output -> ContentStreamWriter(output).writeTokens(tokens) }
             page.setContents(rewritten)
