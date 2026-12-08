@@ -1659,6 +1659,7 @@ private fun PdfHome() {
                 OutlinedTextField(
                     value = selectedTextValue,
                     onValueChange = { selectedTextValue = it },
+                    readOnly = true,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     minLines = 10,
                     maxLines = 100
