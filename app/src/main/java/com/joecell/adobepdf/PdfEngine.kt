@@ -829,6 +829,80 @@ class PdfEngine(private val context: Context) {
     }
 
     /**
+     * Visually replace an image-sized page region with a user-selected image.
+     * Existing page content is rasterized to ensure the old image is not left underneath.
+     * The result is flattened; original selectable text, vectors, links and form fields are lost.
+     */
+    fun replaceImageRegion(
+        uri: Uri, imageUri: Uri, pageIndex: Int, left: Float, top: Float, width: Float, height: Float
+    ): File {
+        PdfEditorValidation.requireNormalizedRectangle(left, top, width, height)
+        val source = openDocument(uri)
+        val descriptor = openPdfFileDescriptor(uri)
+            ?: run { source.close(); error("Cannot open PDF for image replacement.") }
+        val replacement = context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it) }
+            ?: run { source.close(); descriptor.close(); error("Could not read the selected replacement image.") }
+        val result = PDDocument()
+        try {
+            require(pageIndex in 0 until source.numberOfPages) { "Page not found." }
+            android.graphics.pdf.PdfRenderer(descriptor).use { renderer ->
+                require(renderer.pageCount == source.numberOfPages) { "PDF page count changed while opening." }
+                for (index in 0 until renderer.pageCount) {
+                    renderer.openPage(index).use { rendered ->
+                        val scale = minOf(1.5f, 1800f / maxOf(rendered.width, rendered.height))
+                        val bitmap = Bitmap.createBitmap(
+                            (rendered.width * scale).toInt().coerceAtLeast(1),
+                            (rendered.height * scale).toInt().coerceAtLeast(1),
+                            Bitmap.Config.ARGB_8888
+                        )
+                        try {
+                            bitmap.eraseColor(android.graphics.Color.WHITE)
+                            rendered.render(bitmap, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                            if (index == pageIndex) {
+                                val canvas = android.graphics.Canvas(bitmap)
+                                val x = left * bitmap.width
+                                val y = top * bitmap.height
+                                val targetWidth = width * bitmap.width
+                                val targetHeight = height * bitmap.height
+                                val white = android.graphics.Paint().apply { color = android.graphics.Color.WHITE }
+                                canvas.drawRect(x, y, x + targetWidth, y + targetHeight, white)
+                                val factor = minOf(targetWidth / replacement.width, targetHeight / replacement.height)
+                                val drawWidth = replacement.width * factor
+                                val drawHeight = replacement.height * factor
+                                val dst = android.graphics.RectF(
+                                    x + (targetWidth - drawWidth) / 2f,
+                                    y + (targetHeight - drawHeight) / 2f,
+                                    x + (targetWidth + drawWidth) / 2f,
+                                    y + (targetHeight + drawHeight) / 2f
+                                )
+                                canvas.drawBitmap(replacement, null, dst, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                            }
+                            val bytes = ByteArrayOutputStream().use { out ->
+                                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                                out.toByteArray()
+                            }
+                            val sourcePage = source.getPage(index)
+                            val sourceBox = sourcePage.mediaBox
+                            val pageWidth = if (sourcePage.rotation % 180 != 0) sourceBox.height else sourceBox.width
+                            val pageHeight = if (sourcePage.rotation % 180 != 0) sourceBox.width else sourceBox.height
+                            val page = PDPage(PDRectangle(pageWidth, pageHeight))
+                            result.addPage(page)
+                            val pageImage = PDImageXObject.createFromByteArray(result, bytes, "image_replaced_page_${index + 1}")
+                            PDPageContentStream(result, page).use { it.drawImage(pageImage, 0f, 0f, pageWidth, pageHeight) }
+                        } finally { bitmap.recycle() }
+                    }
+                }
+            }
+            return saveEdited(result, "image_replaced")
+        } finally {
+            replacement.recycle()
+            result.close()
+            source.close()
+            descriptor.close()
+        }
+    }
+
+    /**
      * Visually cover a normalized page region with white, matching Sejda's Whiteout tool.
      * This is not secure redaction: underlying PDF objects may remain extractable.
      */
