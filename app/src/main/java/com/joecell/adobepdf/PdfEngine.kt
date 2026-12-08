@@ -646,23 +646,32 @@ class PdfEngine(private val context: Context) {
     }
 
     /** Add a hand-drawn signature while preserving separate pen strokes. */
-    fun addDrawnSignature(uri: Uri, pageIndex: Int, strokes: List<List<Pair<Float, Float>>>): File {
+    fun addDrawnSignature(
+        uri: Uri, pageIndex: Int, strokes: List<List<Pair<Float, Float>>>,
+        left: Float = 0.08f, top: Float = 0.72f,
+        width: Float = 0.32f, height: Float = 0.12f
+    ): File {
         PdfEditorValidation.requireSignatureStrokes(strokes)
+        PdfEditorValidation.requireNormalizedRectangle(left, top, width, height)
         val document = openDocument(uri)
         try {
             PdfEditorValidation.requirePageIndex(pageIndex, document.numberOfPages)
             val page = document.getPage(pageIndex)
-            val box = page.mediaBox
+            val box = page.cropBox
+            val x = box.lowerLeftX + left * box.width
+            val yTop = box.lowerLeftY + (1f - top) * box.height
+            val targetWidth = width * box.width
+            val targetHeight = height * box.height
             PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true, true).use { stream ->
                 stream.setStrokingColor(25, 45, 85)
-                stream.setLineWidth(2.2f)
+                stream.setLineWidth((targetHeight * 0.035f).coerceIn(0.8f, 4.5f))
                 stream.setLineCapStyle(1)
                 stream.setLineJoinStyle(1)
                 strokes.filter { it.size >= 2 }.forEach { stroke ->
                     val first = stroke.first()
-                    stream.moveTo(first.first * box.width, (1f - first.second) * box.height)
+                    stream.moveTo(x + first.first * targetWidth, yTop - first.second * targetHeight)
                     stroke.drop(1).forEach { point ->
-                        stream.lineTo(point.first * box.width, (1f - point.second) * box.height)
+                        stream.lineTo(x + point.first * targetWidth, yTop - point.second * targetHeight)
                     }
                     stream.stroke()
                 }
