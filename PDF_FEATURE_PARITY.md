@@ -1,0 +1,114 @@
+# PDF feature parity tracker
+
+Last reviewed: 2026-12-09
+Repository: `Joe-cell-ai/Adobe-PDF`
+Working branch: `feature/sejda-editor-complete`
+
+This checklist compares the native Android implementation with the documented workflows in Stirling PDF, BentoPDF, and Sejda. Status means evidence in this repository, not merely a visible menu item.
+
+**Status definitions**
+- **Implemented** — a real local operation exists and has automated or repeatable verification.
+- **Partial** — a constrained implementation exists, or UI/engine support is incomplete.
+- **Blocked** — the current engine/format model cannot safely deliver the requested behavior without a larger engine or platform change.
+- **Unstarted** — no verified implementation found in the current source review.
+
+## Editor and review
+
+| Capability | Status | Current evidence / gap |
+|---|---|---|
+| Open and render PDFs full-width | Partial | Android PdfRenderer page rendering exists; device-level fit/safe-area checks still required. |
+| Remove zoom +/-/Fit controls | Partial | Earlier viewer redesign removed them; verify every viewer state/device. |
+| Theme-aware status-bar spacing | Partial | MainActivity sets status bar colors/icons from current UI mode; runtime configuration changes and all screens need verification. |
+| Sentence selection in PDF | Partial | PDF text layout/glyph model and native selection ActionMode plumbing exist; verify drag handles, cross-line/range geometry and actual rendered-page coordinate mapping on devices. |
+| Selection toolbar limited to Copy, Highlight, Underline, Strikethrough | Partial | ActionMode creates these four items; verify no other system/app actions leak in, and all actions operate on the exact selected glyph quads. |
+| Copy selected text | Partial | ActionMode callback is present; verify multi-line selection and clipboard content. |
+| Highlight/underline/strike selected text | Partial | Text-markup annotation engine exists; verify selected text quads, save, reopen and rendering. |
+| Comments and freehand/shape annotation | Partial | Existing annotation and signature workflows exist; verify each tool, hit targets, persistence and undo. |
+| Search within document | Partial | Search state/tooling exists; verify result navigation and scanned-document behavior. |
+| Multi-document tabs | Unstarted | No verified tabbed editor workflow found. |
+| AI Assistant removal | Unverified / required | User explicitly requires removal from all screens, menus, selection actions and branding. A complete source-wide audit and runtime check are still required; do not add AI entry points. |
+
+## Text and image object editing
+
+| Capability | Status | Current evidence / gap |
+|---|---|---|
+| Add text | Implemented | PDFBox content-stream append path exists; verify styling/placement UX and reopen. |
+| Edit existing text objects | Partial | Direct content-stream replacement handles exact simple printable-ASCII `Tj` runs with a width constraint. It intentionally rejects complex `TJ` arrays, unsupported encodings and nested Form XObjects. Not a general font/size/style/color editor. |
+| Preserve existing fonts, metrics and layout during replacement | Partial | Font-aware width check for the narrow direct replacement path; broader font/glyph rewriting remains unsupported. |
+| Add images | Implemented | Local image import and PDF image XObject insertion exists; verify placement/resize UI. |
+| Select/move/resize existing embedded images | Partial | Embedded image discovery and transform path exists; needs device-level selection/geometry and save/reopen verification across resource reuse, nested XObjects and transforms. |
+| Extract embedded images | Implemented | Image export/ZIP and save-to-URI paths exist; verify multiple occurrences and masks/color spaces. |
+| Replace existing embedded image object | Partial | Direct page content stream replacement is constrained; nested XObjects, shared resources, masks and complex graphics-state cases need explicit support/rejection. |
+| Find and replace text | Partial | Direct simple text-object replacement is not a document-wide safe find/replace implementation. |
+
+## Forms, links, signing and document security
+
+| Capability | Status | Current evidence / gap |
+|---|---|---|
+| Fill existing AcroForm fields | Partial | AcroForm inspection/fill paths exist; XFA is detected but not interpreted. Verify appearance regeneration and save/reopen. |
+| Create form fields | Partial | Text field creation UI/engine exists; dropdown, checkbox, radio, multiline and validation are not yet proven end-to-end. |
+| Add links | Partial | URI link annotation workflow exists; verify editing existing links and page destinations. |
+| Drawn/typed/image signatures | Partial | Signature placement and drawing paths exist; certificate-backed signing and validation are not implemented. |
+| Redaction | Partial | A redaction workflow exists, but secure content removal must be independently verified; visual covering/whiteout is not secure redaction. |
+| Password protect / unlock | Partial | PDFBox encryption and password-based unlock paths exist; permissions and encrypted edge cases require tests. |
+| Permissions management | Partial | Some protection options exist; full permission matrix and reader compatibility require verification. |
+| Undo/redo | Partial | Snapshot-based history exists; verify every mutation, undo/redo sequencing, file replacement and memory cleanup. |
+| Save/export | Partial | SAF save and reopen verification exist; verify all result types, provider URIs and large files. |
+
+## Page management
+
+| Capability | Status | Current evidence / gap |
+|---|---|---|
+| Merge PDFs | Implemented | PDFMergerUtility path exists; bookmarks/forms/metadata merge behavior needs tests. |
+| Extract pages | Implemented | Page extraction path exists; verify arbitrary page selections. |
+| Reorder pages | Partial | Organizer page-order state and document rebuild path exist; drag interaction and persistence need device checks. |
+| Rotate pages | Implemented | Page rotation/rebuild path exists; verify mixed rotations and crop boxes. |
+| Delete pages | Partial | Organizer rebuild can omit pages; verify empty/invalid selection and final-page safeguards. |
+| Duplicate pages | Partial | Rebuild supports repeated source indices; verify duplicate UI and links/annotations. |
+| Split by ranges/bookmarks/text/size | Unstarted | No verified split workflow found. |
+| Crop pages | Partial | Crop dialog/engine path exists; verify crop-box vs media-box behavior and rotated pages. |
+| Page thumbnails and visual organizer | Partial | Organizer screen exists; drag/drop, selection, thumbnails and persistence need instrumentation checks. |
+
+## Toolkit inspired by Stirling, BentoPDF and Sejda
+
+| Capability | Status | Current evidence / gap |
+|---|---|---|
+| OCR / searchable scans | Partial | On-device ML Kit OCR dependencies and OCR workflow exist; verify text-layer positioning, languages and searchable output. |
+| Compress PDF | Partial | Image-quality compression path exists and is described as flattening; not a structure-preserving optimizer. |
+| Repair damaged PDF | Unstarted | No robust repair/recovery implementation. |
+| Metadata edit/remove | Implemented | PDF document information/XMP removal and metadata editing paths exist; verify round-trip. |
+| Bookmarks / outline edit | Unstarted | No verified outline editor. |
+| Attachments add/extract/remove | Unstarted | No verified embedded-file manager. |
+| Page numbers | Unstarted | No verified implementation. |
+| Watermark / header / footer | Partial | Add-text/image overlays are building blocks, but no complete batch layout tool is verified. |
+| Convert PDF pages to images | Implemented | Page image export to ZIP exists; verify format/quality/range. |
+| Convert images to PDF | Implemented | Image-to-PDF workflow exists; verify orientation, multipage and large images. |
+| PDF to Word/Excel/PowerPoint/HTML | Blocked | No compatible native conversion engine currently integrated; reliable layout-preserving conversion needs a dedicated converter. |
+| Word/Office/HTML to PDF | Blocked | Android platform alone does not provide robust Office rendering; requires an offline converter/runtime or optional backend. |
+| Protect/unlock/password | Partial | PDFBox encryption path exists; permissions and compatibility need tests. |
+| Compare two PDFs | Unstarted | No verified text/visual diff engine or comparison UI. |
+| Remove annotations | Unstarted | Existing annotation listing/deletion is not yet a verified bulk removal tool. |
+| Flatten forms/annotations | Unstarted | No verified dedicated flatten workflow. |
+| Sanitize JavaScript/embedded files | Unstarted | No verified sanitizer. |
+| Accessibility/PDF-UA validation | Blocked | Requires a dedicated validator and tagged-PDF structure analysis. |
+| Timestamp/certificate signing | Blocked | Requires certificate/key handling and compatible cryptographic signing/validation support. |
+| Bates numbering / page labels / booklet layout | Unstarted | No verified implementation. |
+| Deskew / scanned-photo detection / cleanup | Unstarted | OCR is a starting point; these are separate image-processing workflows. |
+| Batch tool chains | Unstarted | No verified local automation pipeline. |
+
+## Reference workflow notes
+
+- **Stirling PDF** documents a PDF text editor, page editor, merge, compare, compress, convert, OCR, redact, signing, security, metadata, bookmarks, crop, page numbering, attachments, forms and repair. Its tool list distinguishes local/desktop from server-dependent tools.
+- **BentoPDF** documents a browser-local editor with text insertion, annotation, highlight, underline, strikeout, comments, redaction, shapes, images and search, plus bookmark/page-label/page-number/watermark utilities. Its local-first model is a useful privacy target.
+- **Sejda** documents selecting existing text to edit font family, size, bold/italic and color; dragging/resizing images; filling/creating forms; editing links; shapes; find/replace; annotations; then applying changes and downloading. Scanned-page text editing is explicitly unsupported by its web editor.
+
+## Engineering constraints and next implementation order
+
+1. Complete and device-test the existing text-selection ActionMode path. The viewer renders page bitmaps, so selection geometry must be mapped from extracted PDF glyph positions to the displayed page coordinates. Never show AI actions.
+2. Expand safe text-object editing only where PDF content streams, font encoding and glyph metrics are understood. Reject unsupported structures with a clear message; do not substitute whiteout/rasterization and call it native editing.
+3. Test embedded-image transforms against nested Form XObjects, reused resources, clipping, masks and nontrivial matrices before enabling those cases.
+4. Verify every existing editor action through mutation → save → reopen → visual/content assertion. Add tests for undo/redo and SAF export.
+5. Prioritize low-risk local tools (page operations, metadata, page numbers/watermarks, attachment/bookmark management) before converters/repair that need a separate engine.
+6. Keep documents on-device by default. Any optional backend must be explicit, opt-in, disclose where the file goes, and never be silently invoked.
+
+**No feature is marked fully complete solely because a button or dialog exists.** Status should be promoted only after an automated test or repeatable device test proves the output survives reopening.
