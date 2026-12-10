@@ -112,3 +112,31 @@ This checklist compares the native Android implementation with the documented wo
 6. Keep documents on-device by default. Any optional backend must be explicit, opt-in, disclose where the file goes, and never be silently invoked.
 
 **No feature is marked fully complete solely because a button or dialog exists.** Status should be promoted only after an automated test or repeatable device test proves the output survives reopening.
+
+## Latest verified CI (10 December 2026 review)
+
+- Branch head reviewed: `8bf92c2db42e0e7a832db9a36ed4c8d854948157`.
+- Android CI run #377 (`48216348116`) completed successfully. Unit tests, debug APK build and APK upload all passed.
+- Artifact: `adobe-pdf-debug-apk`, ID `16243805776`, 45,979,620 bytes, SHA-256 `a2fee09d079a28863788e392a17b9e764ef723f762af7e1169140a6727f8ca87`. This is a CI debug artifact, not a device-verified release.
+- No emulator/device instrumentation run is configured in the workflow. Gesture accuracy, floating toolbar placement and save/reopen behavior still require device QA.
+- The four selection actions and glyph-range-to-PDF-annotation implementation are present in source. Keep them **Partial** until physical-device selection, multi-line geometry, annotation appearance and reopen tests pass.
+
+## PDF engine assessment
+
+The current app uses PdfBox-Android plus Android PdfRenderer. This is a reasonable local engine for page manipulation, standard annotations, form fields, metadata, text extraction and carefully constrained content-stream edits. It is not a general-purpose object editor: arbitrary font subsetting/encodings, glyph positioning, nested Form XObjects, clipping and shared resources make reliable in-place text/image replacement substantially more involved. Continue to reject unsupported structures rather than flattening or painting over them.
+
+A separate open-source project, [Editor PDF](https://github.com/ahuttener/editor-pdf), documents an on-device architecture built around MuPDF, Tesseract, PDF.js, Fabric.js and pdf-lib. Its feature list is a useful engineering reference, but its repository is AGPL-3.0 and includes MuPDF under AGPL-3.0. Reusing or embedding that implementation in a differently licensed/distributed app requires a deliberate license review; it is not a drop-in permissively licensed Android SDK. MuPDF also offers commercial licensing, which would need evaluation and approval before adoption. Do not copy its code or vendor its engine without resolving licensing.
+
+Suggested engine decision:
+1. Keep PdfBox-Android for the existing local operations and safe annotations.
+2. Prototype MuPDF Android integration on a disposable branch/build only after deciding AGPL compliance versus a commercial license.
+3. Evaluate a commercial Android SDK (for example Apryse or Nutrient) against the required existing-text and embedded-image object editing, offline behavior, accessibility, APK size and licensing cost before committing to a dependency.
+4. Keep Office/PDF round-trip conversion and robust damaged-file repair marked Blocked until an actual compatible local engine is selected and tested. Image/PDF and text extraction paths can remain local.
+
+## Selection implementation evidence
+
+- `PdfEngine.getPageTextLayout` extracts PDF glyph positions using PDFTextStripper.
+- `MainActivity.PdfPagePreview` maps touch coordinates to glyph coordinates and supports long-press word selection plus drag handles.
+- `MainActivity` exposes Copy, Highlight, Underline and Strikethrough only in the selection ActionMode.
+- `PdfEngine.addTextMarkupForSelection` creates standard PDF text-markup annotations and reopens the saved file to verify the annotation and quad points.
+- These are source-level and CI-tested paths, not proof of gesture usability on a physical Android device. Cross-line glyph grouping, rotated pages and OCR-derived glyph mapping remain limitations.
