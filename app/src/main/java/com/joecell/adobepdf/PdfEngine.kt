@@ -669,9 +669,9 @@ class PdfEngine(private val context: Context) {
                 endPage = pageIndex + 1
                 sortByPosition = true
             }
-            stripper.getText(document)
-            // Match the viewer's trimEnd() text model; never silently clamp a stale selection.
-            PdfEditorValidation.requireTextRange(start, end, (outputOffset - 1).coerceAtLeast(0))
+            val extractedText = stripper.getText(document).trimEnd()
+            // Match the viewer's exact trimEnd() text model; never silently clamp a stale selection.
+            PdfEditorValidation.requireTextRange(start, end, extractedText.length)
             val selected = positions.filter { (index, position) ->
                 val length = position.unicode.orEmpty().length
                 index < end && index + length > start
