@@ -11,6 +11,15 @@ class PdfEditorValidationTest {
         assertThrows(IllegalArgumentException::class.java) { PdfEditorValidation.requirePageIndex(0, 0) }
     }
 
+    @Test fun textSelectionRangeMustFitExtractedPageText() {
+        PdfEditorValidation.requireTextRange(0, 5, 5)
+        PdfEditorValidation.requireTextRange(2, 4, 5)
+        assertThrows(IllegalArgumentException::class.java) { PdfEditorValidation.requireTextRange(-1, 2, 5) }
+        assertThrows(IllegalArgumentException::class.java) { PdfEditorValidation.requireTextRange(3, 3, 5) }
+        assertThrows(IllegalArgumentException::class.java) { PdfEditorValidation.requireTextRange(0, 6, 5) }
+        assertThrows(IllegalArgumentException::class.java) { PdfEditorValidation.requireTextRange(0, 1, -1) }
+    }
+
     @Test fun acceptsNormalizedPointAndRejectsNanOrOutOfBounds() {
         PdfEditorValidation.requireNormalizedPoint(0f, 1f)
         assertThrows(IllegalArgumentException::class.java) { PdfEditorValidation.requireNormalizedPoint(Float.NaN, 0.5f) }

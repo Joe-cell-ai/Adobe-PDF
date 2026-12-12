@@ -8,6 +8,13 @@ internal object PdfEditorValidation {
         require(pageCount > 0 && pageIndex in 0 until pageCount) { "Page not found." }
     }
 
+    /** Validate a half-open character range against the exact extracted page text. */
+    fun requireTextRange(start: Int, end: Int, textLength: Int) {
+        require(textLength >= 0 && start >= 0 && end > start && end <= textLength) {
+            "The selected text range is no longer valid. Select the text again."
+        }
+    }
+
     fun requireNormalizedPoint(x: Float, y: Float) {
         require(x.isFinite() && y.isFinite() && x in 0f..1f && y in 0f..1f) {
             "Position must be between 0 and 100 percent."
