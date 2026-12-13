@@ -140,3 +140,43 @@ Suggested engine decision:
 - `MainActivity` exposes Copy, Highlight, Underline and Strikethrough only in the selection ActionMode.
 - `PdfEngine.addTextMarkupForSelection` creates standard PDF text-markup annotations and reopens the saved file to verify the annotation and quad points.
 - These are source-level and CI-tested paths, not proof of gesture usability on a physical Android device. Cross-line glyph grouping, rotated pages and OCR-derived glyph mapping remain limitations.
+
+
+## Latest scheduled review — 13 December 2026
+
+- Branch head before this review: db10ed5a0109f5a13d5f0cc4d15da514b5546af1.
+- Latest CI run #380 (48924570009) completed successfully. All steps passed: SDK setup, unit tests, debug APK build and artifact upload.
+- Artifact: adobe-pdf-debug-apk, ID 16595121017, 45,979,664 bytes, SHA-256 ca3d82a0f8181d28b23c2e491eb1b03deda400b3cb9a5dd4fa92887d5ef9266d, expires 12 March 2027. CI debug artifact only; not device-verified.
+- Run #379 (48924551601) also passed on parent commit cca62293c2c1979f80519e31f7d7b2062facc5b5; its artifact is not the latest branch build.
+- Selection-range validation uses the exact extracted text length passed by the viewer. Its tests passed in run #380. This proves range validation, not device-level selection geometry or annotation appearance.
+- Source inspection confirms the ActionMode adds exactly Copy, Highlight, Underline and Strikethrough. No AI action appears in that inspected block; this is not a full resource/runtime audit.
+- The workflow has no emulator or physical-device instrumentation job. Selection remains Partial until gesture, multiline, rotation, coordinate mapping and save/reopen checks pass.
+
+## Native editing engine decision research — 13 December 2026
+
+Reference workflows were rechecked against current official documentation:
+
+- Stirling lists 57 in-app tools plus 48 conversions, including text/image editing, page formatting, comparison, compression, OCR, security, metadata, bookmarks, crop, page numbers and attachments. Its redaction guide distinguishes permanent removal from drawing a covering rectangle.
+- BentoPDF documents local browser editing for annotations, search, comments, shapes, images and redaction, plus separate tools for existing-text editing, bookmarks, page labels/numbers, attachments, comparison and repair. Its docs describe local processing and AGPL/commercial licensing.
+- Sejda documents existing-text font/size/style/color editing, image movement/resizing, links, forms, shapes, annotations, signatures and explicit apply/save. Its editor states scanned image-only documents cannot have existing text edited until OCR creates a text layer.
+
+### Engine evaluation outcome
+
+| Candidate | Relevant capability | Deployment/licensing implication | Assessment |
+|---|---|---|---|
+| Nutrient Android SDK | Official Android guide documents in-place text editing with font, size, color, bold/italic, paragraph movement/resizing; broader SDK includes page editing and annotations. | Commercial SDK; content editing is a separately licensed capability. Android package access requires vendor portal/trial. | Strongest directly documented Android fit for a time-boxed prototype. Obtain trial/quote and test offline behavior, image-object editing, export fidelity, APK size and SAF integration before adoption. |
+| Apryse Android SDK | Official content-editing docs describe existing text/image editing, move/delete/resize and text reflow modes. | Commercial SDK; pricing, licence and redistribution terms require vendor evaluation. | Strong alternative; prototype against complex PDFs and compare edit fidelity and customization. |
+| MuPDF Android | Native Android library and deep PDF engine. | AGPL requires releasing the complete app under a compatible licence with restrictions on proprietary dependencies, or purchasing a commercial licence. | Technically viable but licensing is a gating decision, not a drop-in dependency. |
+| Current PDFBox-Android | Local page operations, extraction, standard annotations, forms, metadata and constrained content-stream edits. | Existing dependency; no new commercial licence. | Retain for supported operations. Do not claim arbitrary content editing. |
+
+Decision: Do not add a commercial SDK without an explicit licence/cost decision. Prepare an isolated proof-of-concept only after vendor trial access is available. Keep production on PDFBox for safe operations until candidates pass fixture-based fidelity tests. Evaluate only on-device SDK routes; do not send user PDFs to vendor cloud services.
+
+### Immediate engineering queue
+
+1. Add instrumented selection tests on emulator/device: multiline, rotated page, scaled page and stale-selection cases.
+2. Build representative PDF fixtures: standard fonts, subset fonts, Type0/CID fonts, RTL text, mixed TJ arrays, transparency masks, reused image XObjects, nested Form XObjects and rotated/cropped pages.
+3. Run candidate SDK text/image edits against fixtures; compare text extraction, rendered page pixels, resources, annotations and reopened output.
+4. Keep the four-action selection menu and full AI-entry-point audit as acceptance checks.
+5. Continue local toolkit work (bookmarks, attachments, page numbers, headers/footers) only with round-trip tests; keep conversion/repair blocked until engine support is established.
+
+No PR was opened, no changes were made to main, and no device test was available during this review.
