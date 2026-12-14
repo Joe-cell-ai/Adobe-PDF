@@ -1,6 +1,6 @@
 # PDF feature parity tracker
 
-Last reviewed: 2026-12-09
+Last reviewed: 2026-12-14
 Repository: `Joe-cell-ai/Adobe-PDF`
 Working branch: `feature/sejda-editor-complete`
 
@@ -180,3 +180,15 @@ Decision: Do not add a commercial SDK without an explicit licence/cost decision.
 5. Continue local toolkit work (bookmarks, attachments, page numbers, headers/footers) only with round-trip tests; keep conversion/repair blocked until engine support is established.
 
 No PR was opened, no changes were made to main, and no device test was available during this review.
+
+
+## Scheduled repository review — 14 December 2026
+
+- Branch head reviewed: `3cd24a95c56027dec4be14a3f8f14c2a5df43969`.
+- Android CI run #381 (`49057274167`) completed successfully on this exact branch head. The build job completed SDK setup, unit tests, debug APK build and artifact upload with success.
+- Artifact: `adobe-pdf-debug-apk`, ID `16652201682`, size 45,979,664 bytes, SHA-256 `73f0350cbd1baea5a7c405d4f31717aed133f9ed2f5aaf2ac58bd40edbfc4ee0`, expires 13 March 2027. This is a CI debug APK, not a physical-device-verified release.
+- No new application source changes were made in this review. No new unit tests or instrumentation tests were added.
+- A source scan of the complete tracked Kotlin/XML application and test files found no occurrences of `AI Assistant`, `Ask AI`, `Simplify` or `Define` in `MainActivity.kt`, `AdobeHomeActivity.kt`, `AndroidManifest.xml` or the inspected test source. This is evidence for those tracked files only; it does not prove absence of runtime strings in dependency/system UI or generated content.
+- The current workflow has no emulator/physical-device instrumentation job. Selection gestures, annotation visual appearance, rotated-page coordinate mapping, save/reopen and editor workflows remain unverified on device.
+- Open PR list was empty at review time. Do not open a PR until the consolidated implementation and checks are complete.
+- Current production-engine limitation remains unchanged: PDFBox-Android supports constrained text content-stream edits, but arbitrary font/encoding/glyph rewriting and complex embedded-image transforms remain partial. Do not replace these with whiteout or rasterization and label them native editing.
