@@ -192,3 +192,25 @@ No PR was opened, no changes were made to main, and no device test was available
 - The current workflow has no emulator/physical-device instrumentation job. Selection gestures, annotation visual appearance, rotated-page coordinate mapping, save/reopen and editor workflows remain unverified on device.
 - Open PR list was empty at review time. Do not open a PR until the consolidated implementation and checks are complete.
 - Current production-engine limitation remains unchanged: PDFBox-Android supports constrained text content-stream edits, but arbitrary font/encoding/glyph rewriting and complex embedded-image transforms remain partial. Do not replace these with whiteout or rasterization and label them native editing.
+
+
+## Scheduled repository review — 15 December 2026
+
+- Branch head reviewed: `a90957a4892d14cc3a4de73968ca3b7f010064ec`.
+- Android CI run #382 (`49200821222`) completed successfully on this exact branch head. The single build job passed all workflow steps: checkout, Java/Gradle setup, Android SDK setup, unit tests, debug APK build and artifact upload.
+- Artifact: `adobe-pdf-debug-apk`, ID `16712079605`, 45,979,664 bytes, SHA-256 `59d4c046e22a0a2b0889dde9763569d6951949be01820358ce53ec8efaddd5ce`, expires 14 March 2027. This is a CI debug APK, not a physical-device-verified release.
+- The branch head contains the December 14 parity/audit documentation commit. No application source or tests changed in that commit; the successful CI run confirms the current branch builds but does not add new editor capabilities.
+- Current selection validation helper `PdfEditorValidation.requireTextRange` validates a half-open UTF-16 String index range against the extracted page text length. Unit tests cover valid boundaries, negative offsets, empty ranges, out-of-range end and negative text length. This validates range bounds only; it does not prove the glyph-to-screen mapping, multi-line selection, rotated-page behavior or selection-handle UX.
+- The workflow has no emulator/physical-device instrumentation job. Device-level text selection, four-action toolbar placement, annotation rendering and save/reopen behavior remain unverified.
+- The latest branch source inventory includes `MainActivity.kt`, `AdobeHomeActivity.kt`, `PdfEngine.kt`, validation/geometry/history helpers and unit tests. The selection ActionMode is documented in source as Copy, Highlight, Underline and Strikethrough only. Keep the selection feature Partial until device testing proves those actions operate on the exact selected glyph quads and persist after reopening.
+- The current engine still has no general existing-text or arbitrary embedded-image object editor. PDFBox's constrained content-stream text replacement and simple image transformations must not be described as full Sejda/Acrobat parity.
+- Historical PR #39 (`Fix embedded image transform compilation failure`) is closed and merged into main. It is not the pending consolidated PR for this work. No new PR was opened for this branch review.
+- The source-level AI string checks recorded in the previous review are not a full runtime audit; retain AI Assistant removal as required and verify every menu, resource, selection action and branding surface before release.
+
+### Current acceptance gate
+
+1. Add/run Android instrumentation for text selection: long press, drag handles, multiline text, scaled display, rotated/cropped pages and stale selection.
+2. For Copy/Highlight/Underline/Strikethrough, verify exact selected text/quads, save, reopen and render; selection toolbar must contain no AI actions.
+3. Exercise the editor against representative PDFs with subset and Type0/CID fonts, kerning arrays, RTL text, nested Form XObjects, reused images, masks and nontrivial transforms. Unsupported cases must be rejected safely.
+4. Require mutation → save/export → reopen → content/render assertion for each tool before promoting Partial to Implemented.
+5. Keep office conversion and robust repair Blocked until a compatible local engine is integrated and tested. Keep all document processing local by default.
