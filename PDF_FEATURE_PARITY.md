@@ -1,6 +1,6 @@
 # PDF feature parity tracker
 
-Last reviewed: 2026-12-14
+Last reviewed: 2026-12-16
 Repository: `Joe-cell-ai/Adobe-PDF`
 Working branch: `feature/sejda-editor-complete`
 
@@ -214,3 +214,19 @@ No PR was opened, no changes were made to main, and no device test was available
 3. Exercise the editor against representative PDFs with subset and Type0/CID fonts, kerning arrays, RTL text, nested Form XObjects, reused images, masks and nontrivial transforms. Unsupported cases must be rejected safely.
 4. Require mutation → save/export → reopen → content/render assertion for each tool before promoting Partial to Implemented.
 5. Keep office conversion and robust repair Blocked until a compatible local engine is integrated and tested. Keep all document processing local by default.
+
+
+## 2026-12-16 repository and CI audit
+
+- Branch head at start of review: `797cd6dc13f61e9dc2b2369374909cb7e0ee1409`.
+- Workflow run #383 for that exact SHA completed successfully on 2026-12-15. Its single Android build job completed all nine principal steps: checkout, Java/Gradle setup, Android SDK setup, unit tests, debug APK build and artifact upload.
+- Run URL: https://github.com/Joe-cell-ai/Adobe-PDF/actions/runs/49449579128
+- Artifact: `adobe-pdf-debug-apk`, artifact ID `16838065287`, 45,979,665 bytes, SHA-256 `ecbd2498bc2a5457f2c7386ef00b319be363bdcb9dc8d857b9bfe2f5c6bbf700`, expires 2027-03-15T02:46:43Z.
+- Artifact download: https://api.github.com/repos/Joe-cell-ai/Adobe-PDF/actions/artifacts/16838065287/zip
+- The workflow verifies JVM unit tests and assembles a debug APK. It does not run Android instrumentation tests or physical-device interaction checks. No device result is inferred from CI.
+- The source tree inspected includes `MainActivity.kt`, `AdobeHomeActivity.kt`, `PdfEngine.kt`, `PdfEditorValidation.kt`, `PdfEditorGeometry.kt`, `PdfEditHistory.kt`, and the corresponding JVM test files. Existing page extraction/rebuild/rotation, merge, add-text, markup, form, metadata, image extraction/transformation and OCR code remains as described above; constrained operations are not promoted to general Acrobat-equivalent capabilities.
+- The editor UI explicitly describes added text as an overlay. That is not existing-text object editing. Compression explicitly rasterizes pages and loses selectable text/vector/form/link/annotation structure; it must remain labelled as a lossy option.
+- No open PR was returned by the repository's open-pull-request listing at this audit. The one consolidated PR remains deferred.
+- No source implementation was changed during this audit. This commit only records CI evidence and preserves honest capability classifications.
+- AI-removal status remains **Unverified** globally. A narrow string scan of selected Kotlin/manifest files is not sufficient to certify all menus, resources, accessibility labels, system actions and runtime entry points.
+- Latest audit date: 2026-12-16.
