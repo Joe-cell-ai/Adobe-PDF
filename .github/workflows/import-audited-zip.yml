@@ -38,7 +38,7 @@ jobs:
           test -d "$RUNNER_TEMP/adobe-pdf-import/Adobe-PDF-main"
           test -f "$RUNNER_TEMP/adobe-pdf-import/Adobe-PDF-main/app/build.gradle.kts"
           test -f "$RUNNER_TEMP/adobe-pdf-import/Adobe-PDF-main/app/src/main/java/com/joecell/adobepdf/MainActivity.kt"
-          cp -a "$RUNNER_TEMP/adobe-pdf-import/Adobe-PDF-main/." .
+          rsync -a --exclude='.github/workflows/android.yml' "$RUNNER_TEMP/adobe-pdf-import/Adobe-PDF-main/" ./
 
       - name: Run archive route audit
         run: python3 scripts/audit_routes.py
