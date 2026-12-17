@@ -168,6 +168,11 @@ private fun PdfHome() {
     var userPassword by remember { mutableStateOf("") }
     var ownerPassword by remember { mutableStateOf("") }
     var showCropDialog by remember { mutableStateOf(false) }
+    var showPageNumbersDialog by remember { mutableStateOf(false) }
+    var pageNumberStart by remember { mutableStateOf("1") }
+    var pageNumberPrefix by remember { mutableStateOf("") }
+    var pageNumberSuffix by remember { mutableStateOf("") }
+    var pageNumberFontSize by remember { mutableStateOf("10") }
     var cropLeft by remember { mutableStateOf("5") }
     var cropTop by remember { mutableStateOf("5") }
     var cropRight by remember { mutableStateOf("95") }
@@ -643,6 +648,7 @@ private fun PdfHome() {
                     activeUri = selected.first(); screen = PdfScreen.ORGANIZER
                 } }
                 item { ToolCard("Crop PDF", "Trim page margins with a custom crop rectangle", Icons.Default.Crop, selected.size != 1 || busy) { showCropDialog = true } }
+                item { ToolCard("Add page numbers", "Add centered, searchable vector page numbers without flattening pages", Icons.Default.FormatListNumbered, selected.size != 1 || busy) { showPageNumbersDialog = true } }
                 item { ToolCard("Remove blank pages", "Detect mostly-white pages on-device and remove them", Icons.Default.AutoDelete, selected.size != 1 || busy) {
                     runOperation("Removing blank pages") { engine.removeBlankPages(activeUri ?: selected.first()) }
                 } }
@@ -1098,6 +1104,30 @@ private fun PdfHome() {
         } },
         confirmButton = { TextButton(onClick = { showMetadataDialog = false; selected.firstOrNull()?.let { uri -> runOperation("Updating metadata") { engine.updateMetadata(uri, metadataTitle, metadataAuthor, metadataSubject, metadataKeywords) } } }) { Text("Apply") } },
         dismissButton = { TextButton(onClick = { showMetadataDialog = false }) { Text("Cancel") } }
+    )
+    if (showPageNumbersDialog) AlertDialog(
+        onDismissRequest = { showPageNumbersDialog = false },
+        title = { Text("Add page numbers") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Numbers are added to every page as vector text. Existing page content remains editable.", color = Color.Gray, fontSize = 12.sp)
+            OutlinedTextField(value = pageNumberStart, onValueChange = { pageNumberStart = it.filter(Char::isDigit).take(6) }, label = { Text("Starting number") }, singleLine = true)
+            OutlinedTextField(value = pageNumberPrefix, onValueChange = { pageNumberPrefix = it.take(32) }, label = { Text("Prefix (optional)") }, singleLine = true)
+            OutlinedTextField(value = pageNumberSuffix, onValueChange = { pageNumberSuffix = it.take(32) }, label = { Text("Suffix (optional)") }, singleLine = true)
+            OutlinedTextField(value = pageNumberFontSize, onValueChange = { pageNumberFontSize = it.filter { ch -> ch.isDigit() || ch == '.' }.take(5) }, label = { Text("Font size (6–24 pt)") }, singleLine = true)
+        } },
+        confirmButton = { TextButton(onClick = {
+            val start = pageNumberStart.toIntOrNull()
+            val size = pageNumberFontSize.toFloatOrNull()
+            if (start == null || size == null || size !in 6f..24f) {
+                message = "Enter a valid starting number and font size between 6 and 24."
+            } else {
+                showPageNumbersDialog = false
+                selected.firstOrNull()?.let { uri -> runOperation("Adding page numbers") {
+                    engine.addPageNumbers(uri, start, pageNumberPrefix, pageNumberSuffix, size)
+                } }
+            }
+        }) { Text("Apply") } },
+        dismissButton = { TextButton(onClick = { showPageNumbersDialog = false }) { Text("Cancel") } }
     )
     if (showCropDialog) AlertDialog(
         onDismissRequest = { showCropDialog = false },
