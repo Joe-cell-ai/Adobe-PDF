@@ -1,6 +1,6 @@
 # PDF feature parity tracker
 
-Last reviewed: 2026-12-16
+Last reviewed: 2026-12-17
 Repository: `Joe-cell-ai/Adobe-PDF`
 Working branch: `feature/sejda-editor-complete`
 
@@ -79,7 +79,7 @@ This checklist compares the native Android implementation with the documented wo
 | Metadata edit/remove | Implemented | PDF document information/XMP removal and metadata editing paths exist; verify round-trip. |
 | Bookmarks / outline edit | Unstarted | No verified outline editor. |
 | Attachments add/extract/remove | Unstarted | No verified embedded-file manager. |
-| Page numbers | Unstarted | No verified implementation. |
+| Page numbers | Implemented in source; CI pending | Native vector text is appended to each page without flattening existing content. UI exposes starting number, prefix, suffix and font size; automated option-validation tests added. Promote to fully implemented after CI and save/reopen fixture verification. |
 | Watermark / header / footer | Partial | Add-text/image overlays are building blocks, but no complete batch layout tool is verified. |
 | Convert PDF pages to images | Implemented | Page image export to ZIP exists; verify format/quality/range. |
 | Convert images to PDF | Implemented | Image-to-PDF workflow exists; verify orientation, multipage and large images. |
