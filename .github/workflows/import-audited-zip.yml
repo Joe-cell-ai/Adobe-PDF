@@ -1,0 +1,58 @@
+name: Import audited Adobe PDF source archive
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/import-audited-zip.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: import-audited-adobe-pdf-main
+  cancel-in-progress: false
+
+jobs:
+  import:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Verify and extract the audited archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="Adobe-PDF-audited-2026-12-17.zip"
+          test -f "$archive"
+          unzip -t "$archive"
+          mkdir -p "$RUNNER_TEMP/adobe-pdf-import"
+          unzip -q "$archive" 'Adobe-PDF-main/*' -d "$RUNNER_TEMP/adobe-pdf-import"
+          test -d "$RUNNER_TEMP/adobe-pdf-import/Adobe-PDF-main"
+          test -f "$RUNNER_TEMP/adobe-pdf-import/Adobe-PDF-main/app/build.gradle.kts"
+          test -f "$RUNNER_TEMP/adobe-pdf-import/Adobe-PDF-main/app/src/main/java/com/joecell/adobepdf/MainActivity.kt"
+          cp -a "$RUNNER_TEMP/adobe-pdf-import/Adobe-PDF-main/." .
+
+      - name: Run archive route audit
+        run: python3 scripts/audit_routes.py
+
+      - name: Commit imported source to main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Archive contents already match main; no commit required."
+            exit 0
+          fi
+          git commit -m "Import audited Adobe PDF implementation"
+          git push origin HEAD:main
