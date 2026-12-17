@@ -1486,6 +1486,46 @@ class PdfEngine(private val context: Context) {
     }
 
     /** Detect mostly-white pages locally and remove them from a new PDF copy. */
+    /**
+     * Add a visible page number to every page without rasterizing page content.
+     * Coordinates are computed in the page's unrotated media-box coordinate space.
+     * Existing page content, annotations and form fields remain vector/native objects.
+     */
+    fun addPageNumbers(
+        uri: Uri,
+        firstNumber: Int = 1,
+        prefix: String = "",
+        suffix: String = "",
+        fontSize: Float = 10f
+    ): File {
+        require(firstNumber >= 0) { "Starting page number cannot be negative." }
+        require(fontSize.isFinite() && fontSize in 6f..24f) { "Font size must be between 6 and 24 points." }
+        require(prefix.length <= 32 && suffix.length <= 32) { "Page-number prefix and suffix must be 32 characters or fewer." }
+        val document = openDocument(uri)
+        try {
+            require(document.numberOfPages > 0) { "The PDF has no pages." }
+            document.pages.forEachIndexed { index, page ->
+                val box = page.cropBox
+                val label = prefix + (firstNumber + index).toString() + suffix
+                val safeLabel = label.map { if (it.code in 32..255) it else '?' }.joinToString("")
+                val textWidth = PDType1Font.HELVETICA.getStringWidth(safeLabel) / 1000f * fontSize
+                val x = box.lowerLeftX + (box.width - textWidth) / 2f
+                val y = box.lowerLeftY + 18f
+                PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true, true).use { stream ->
+                    stream.beginText()
+                    stream.setFont(PDType1Font.HELVETICA, fontSize)
+                    stream.setNonStrokingColor(70, 70, 70)
+                    stream.newLineAtOffset(x.coerceAtLeast(box.lowerLeftX), y.coerceAtLeast(box.lowerLeftY + 2f))
+                    stream.showText(safeLabel)
+                    stream.endText()
+                }
+            }
+            return saveEdited(document, "page_numbers")
+        } finally {
+            document.close()
+        }
+    }
+
     fun removeBlankPages(uri: Uri, darknessThreshold: Int = 245, maxInkRatio: Float = 0.0015f): File {
         require(darknessThreshold in 200..254 && maxInkRatio in 0.0001f..0.05f)
         val source = openDocument(uri)
