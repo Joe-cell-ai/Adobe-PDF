@@ -4,6 +4,12 @@ import java.net.URI
 
 /** Small pure validation helpers shared by PDF editor operations and unit tests. */
 internal object PdfEditorValidation {
+    fun requirePageNumberOptions(firstNumber: Int, prefix: String, suffix: String, fontSize: Float) {
+        require(firstNumber >= 0) { "Starting page number cannot be negative." }
+        require(prefix.length <= 32 && suffix.length <= 32) { "Page-number prefix and suffix must be 32 characters or fewer." }
+        require(fontSize.isFinite() && fontSize in 6f..24f) { "Font size must be between 6 and 24 points." }
+    }
+
     fun requirePageIndex(pageIndex: Int, pageCount: Int) {
         require(pageCount > 0 && pageIndex in 0 until pageCount) { "Page not found." }
     }
