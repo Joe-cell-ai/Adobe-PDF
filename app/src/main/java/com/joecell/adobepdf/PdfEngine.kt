@@ -1498,9 +1498,7 @@ class PdfEngine(private val context: Context) {
         suffix: String = "",
         fontSize: Float = 10f
     ): File {
-        require(firstNumber >= 0) { "Starting page number cannot be negative." }
-        require(fontSize.isFinite() && fontSize in 6f..24f) { "Font size must be between 6 and 24 points." }
-        require(prefix.length <= 32 && suffix.length <= 32) { "Page-number prefix and suffix must be 32 characters or fewer." }
+        PdfEditorValidation.requirePageNumberOptions(firstNumber, prefix, suffix, fontSize)
         val document = openDocument(uri)
         try {
             require(document.numberOfPages > 0) { "The PDF has no pages." }
