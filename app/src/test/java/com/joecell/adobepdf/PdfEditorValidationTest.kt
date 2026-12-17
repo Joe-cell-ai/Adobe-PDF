@@ -20,6 +20,22 @@ class PdfEditorValidationTest {
         assertThrows(IllegalArgumentException::class.java) { PdfEditorValidation.requireTextRange(0, 1, -1) }
     }
 
+    @Test fun pageNumberOptionsRejectInvalidRangesAndLengths() {
+        PdfEditorValidation.requirePageNumberOptions(1, "Page ", "", 10f)
+        assertThrows(IllegalArgumentException::class.java) {
+            PdfEditorValidation.requirePageNumberOptions(-1, "", "", 10f)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PdfEditorValidation.requirePageNumberOptions(1, "x".repeat(33), "", 10f)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PdfEditorValidation.requirePageNumberOptions(1, "", "", Float.NaN)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PdfEditorValidation.requirePageNumberOptions(1, "", "", 25f)
+        }
+    }
+
     @Test fun acceptsNormalizedPointAndRejectsNanOrOutOfBounds() {
         PdfEditorValidation.requireNormalizedPoint(0f, 1f)
         assertThrows(IllegalArgumentException::class.java) { PdfEditorValidation.requireNormalizedPoint(Float.NaN, 0.5f) }
