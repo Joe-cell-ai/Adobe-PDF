@@ -61,6 +61,8 @@ data class PdfFormFieldInfo(val name: String, val type: String, val value: Strin
 data class PdfFormCapabilities(val hasAcroForm: Boolean, val hasXfaPacket: Boolean, val fields: List<PdfFormFieldInfo>)
 data class PdfAnnotationInfo(val index: Int, val subtype: String, val contents: String, val x: Float, val y: Float, val width: Float, val height: Float, val readOnly: Boolean)
 data class PdfPageText(val text: String, val pageIndex: Int)
+data class PdfSearchMatch(val pageIndex: Int, val excerpt: String, val offset: Int)
+data class PdfBatchResult(val archive: File, val succeeded: Int, val failed: Int)
 data class PdfTextGlyph(val start: Int, val end: Int, val x: Float, val top: Float, val width: Float, val height: Float)
 data class PdfPageTextLayout(val text: String, val pageIndex: Int, val pageWidth: Float, val pageHeight: Float, val glyphs: List<PdfTextGlyph>)
 data class PdfEmbeddedImageInfo(val resourceName: String, val width: Int, val height: Int, val occurrence: Int)
@@ -178,6 +180,30 @@ class PdfEngine(private val context: Context) {
             result.save(output)
             return output
         } finally { result.close(); document.close() }
+    }
+
+    /** Split every page into a separate PDF and bundle the outputs in one ZIP. */
+    fun splitToZip(uri: Uri): File {
+        val document = openDocument(uri)
+        val archive = File(context.cacheDir, "split_${System.nanoTime()}.zip")
+        try {
+            require(document.numberOfPages > 0) { "This PDF has no pages." }
+            java.util.zip.ZipOutputStream(FileOutputStream(archive).buffered()).use { zip ->
+                for (index in 0 until document.numberOfPages) {
+                    PDDocument().use { single ->
+                        single.importPage(document.getPage(index))
+                        val entry = "page_${(index + 1).toString().padStart(4, '0')}.pdf"
+                        zip.putNextEntry(java.util.zip.ZipEntry(entry))
+                        val pdfBytes = ByteArrayOutputStream()
+                        single.save(pdfBytes)
+                        zip.write(pdfBytes.toByteArray())
+                        zip.closeEntry()
+                    }
+                }
+            }
+            return archive
+        } catch (e: Exception) { archive.delete(); throw e }
+        finally { document.close() }
     }
 
     fun rebuild(uri: Uri, pageOrder: List<Int>, rotations: Map<Int, Int> = emptyMap()): File {
@@ -636,6 +662,81 @@ class PdfEngine(private val context: Context) {
         } finally { document.close() }
     }
 
+    /** Extract selectable text for accessible on-device reading. Scans need OCR first. */
+    fun getDocumentText(uri: Uri, maxCharacters: Int = 350_000): String {
+        require(maxCharacters in 1..1_000_000)
+        val document = openDocument(uri)
+        try {
+            val stripper = PDFTextStripper().apply { sortByPosition = true }
+            return stripper.getText(document).take(maxCharacters).trim()
+        } finally { document.close() }
+    }
+
+    /** Search all text pages without sending document content to a server. */
+    fun searchText(uri: Uri, term: String, maximumMatches: Int = 250): List<PdfSearchMatch> {
+        val needle = term.trim()
+        if (needle.isEmpty()) return emptyList()
+        require(needle.length <= 200) { "Search query is too long." }
+        require(maximumMatches in 1..1000)
+        val document = openDocument(uri)
+        try {
+            val result = mutableListOf<PdfSearchMatch>()
+            val stripper = PDFTextStripper().apply { sortByPosition = true }
+            for (pageIndex in 0 until document.numberOfPages) {
+                stripper.startPage = pageIndex + 1
+                stripper.endPage = pageIndex + 1
+                val text = stripper.getText(document)
+                result.addAll(PdfTextSearch.matches(text, needle, pageIndex, maximumMatches - result.size))
+                if (result.size == maximumMatches) break
+            }
+            return result
+        } finally { document.close() }
+    }
+
+    /** Perform a selected local operation on each file and collect successful copies in a ZIP. */
+    fun batchProcess(uris: List<Uri>, action: String): PdfBatchResult {
+        require(uris.isNotEmpty()) { "Choose at least one PDF." }
+        require(uris.size <= 100) { "Select no more than 100 PDFs per batch." }
+        require(action in setOf("Rotate pages", "Remove metadata", "OCR PDF", "Compress PDF")) { "Unsupported batch action." }
+        val archive = File(context.cacheDir, "batch_${System.nanoTime()}.zip")
+        var succeeded = 0
+        var failed = 0
+        val report = StringBuilder("Action: $action\n")
+        try {
+            java.util.zip.ZipOutputStream(FileOutputStream(archive).buffered()).use { zip ->
+                uris.forEachIndexed { index, uri ->
+                    var processed: File? = null
+                    try {
+                        val created = when (action) {
+                            "Rotate pages" -> rotateAllPages(uri)
+                            "Remove metadata" -> removeMetadata(uri)
+                            "OCR PDF" -> createSearchablePdf(uri)
+                            else -> compressPdf(uri)
+                        }
+                        processed = created
+                        val name = "document_${(index + 1).toString().padStart(3, '0')}.pdf"
+                        zip.putNextEntry(java.util.zip.ZipEntry(name))
+                        created.inputStream().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                        report.append("SUCCESS input ").append(index + 1).append(" -> ").append(name).append('\n')
+                        succeeded++
+                    } catch (e: Exception) {
+                        failed++
+                        report.append("FAILED input ").append(index + 1).append(": ")
+                            .append(e.message?.replace('\n', ' ')?.take(200) ?: "processing error").append('\n')
+                    } finally {
+                        runCatching { zip.closeEntry() } // Close any partially written entry after failure.
+                        processed?.delete()
+                    }
+                }
+                zip.putNextEntry(java.util.zip.ZipEntry("batch_report.txt"))
+                zip.write(report.toString().toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            return PdfBatchResult(archive, succeeded, failed)
+        } catch (e: Exception) { archive.delete(); throw e }
+    }
+
     /** Apply real PDF text-markup annotations to the selected character range. */
     fun addTextMarkupForSelection(uri: Uri, pageIndex: Int, start: Int, end: Int, subtype: String): File {
         require(start >= 0 && end > start) { "Select some text first." }
@@ -771,18 +872,18 @@ class PdfEngine(private val context: Context) {
         } finally { document.close() }
     }
 
-    private fun saveEdited(document: PDDocument, prefix: String): File {
+    private fun saveEdited(document: PDDocument, prefix: String, verificationPassword: String? = null): File {
         val expectedPages = document.numberOfPages
         val output = File(context.cacheDir, "${prefix}_${System.currentTimeMillis()}.pdf")
         document.save(output)
-        verifySavedPdf(output, expectedPages)
+        verifySavedPdf(output, expectedPages, verificationPassword)
         return output
     }
 
     /** Reopen generated output before allowing it into the chained-edit workflow. */
-    fun verifySavedPdf(file: File, expectedPageCount: Int? = null): PdfSaveVerification {
+    fun verifySavedPdf(file: File, expectedPageCount: Int? = null, password: String? = null): PdfSaveVerification {
         require(file.isFile && file.length() > 0L) { "The saved PDF is missing or empty." }
-        val reopened = PDDocument.load(file)
+        val reopened = PDDocument.load(file, password ?: "")
         try {
             val pages = reopened.numberOfPages
             require(pages > 0) { "The saved PDF contains no pages." }
@@ -795,13 +896,13 @@ class PdfEngine(private val context: Context) {
         } finally { reopened.close() }
     }
 
-    fun verifySavedUri(uri: Uri, expectedPageCount: Int? = null): PdfSaveVerification {
+    fun verifySavedUri(uri: Uri, expectedPageCount: Int? = null, password: String? = null): PdfSaveVerification {
         val input = if (uri.scheme == "file") File(uri.path ?: error("Invalid PDF path.")).inputStream()
             else context.contentResolver.openInputStream(uri) ?: error("Cannot reopen the saved PDF.")
         val temp = File(context.cacheDir, "verify_${System.nanoTime()}.pdf")
         try {
             input.use { source -> FileOutputStream(temp).use { target -> source.copyTo(target) } }
-            return verifySavedPdf(temp, expectedPageCount)
+            return verifySavedPdf(temp, expectedPageCount, password)
         } finally { temp.delete() }
     }
 
@@ -1071,7 +1172,7 @@ class PdfEngine(private val context: Context) {
                 }
             }
             document.protect(policy)
-            return saveEdited(document, "protected")
+            return saveEdited(document, "protected", userPassword)
         } finally { document.close() }
     }
 
@@ -1714,13 +1815,13 @@ class PdfEngine(private val context: Context) {
     }
 
     /** Save a PDF to the user-selected destination and verify the actual stored bytes. */
-    fun savePdfToUri(source: File, resolver: ContentResolver, target: Uri): PdfSaveVerification {
-        val sourceVerification = verifySavedPdf(source)
+    fun savePdfToUri(source: File, resolver: ContentResolver, target: Uri, password: String? = null): PdfSaveVerification {
+        val sourceVerification = verifySavedPdf(source, password = password)
         source.inputStream().use { input ->
             resolver.openOutputStream(target)?.use { output -> input.copyTo(output) }
                 ?: error("Cannot write to the selected destination.")
         }
-        val savedVerification = verifySavedUri(target, sourceVerification.pageCount)
+        val savedVerification = verifySavedUri(target, sourceVerification.pageCount, password)
         require(savedVerification.byteCount == sourceVerification.byteCount) {
             "Save verification failed: destination size does not match the edited PDF."
         }

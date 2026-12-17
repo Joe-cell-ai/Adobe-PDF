@@ -14,6 +14,9 @@ A privacy-first, open-source native Android PDF workspace built from scratch.
 - Convert multiple images into a multi-page PDF
 - Compress image-heavy PDFs by rendering pages to JPEG and rebuilding a smaller PDF
 - PDF sticky-note annotations and clickable HTTP/HTTPS link annotations
+- On-device document-wide text search with page-jump results, selectable-text reflow reading view and Android text-to-speech playback
+- Batch processing for rotate, remove metadata, OCR and compress; per-file error report packaged into one ZIP
+- Safe sharing of cached edited PDFs through Android FileProvider rather than exposed file:// URIs
 - Edit or remove standard PDF metadata, including embedded XMP metadata
 - Password-protect PDFs with separate user and owner passwords (128-bit encryption); decrypt/unlock with the correct supplied password
 - Edited files are exported as separate PDFs; the source document is not overwritten
@@ -78,3 +81,9 @@ The redaction workflow intentionally flattens the output to prevent recovery of 
 The current feature branch adds a page crop tool (normalized crop rectangle applied to all pages), on-device blank-page detection/removal, metadata removal, password-based PDF unlocking, and a PDF Multi Tool shortcut to the page organizer. Blank-page detection is heuristic: it treats pages with very little dark pixel content as blank, so inspect the output before sharing documents containing faint scans, pale diagrams or intentionally empty pages. Unlocking requires the document's correct password and does not bypass encryption. The original input is never overwritten.
 
 The editor remains a native offline implementation. Existing editing actions include positioned text, image insertion, highlights, sticky notes, links, drawn/typed signatures, redaction and AcroForm filling where supported. Some advanced Sejda/BentoPDF capabilities (such as full reflow editing of existing text, XFA forms, advanced form creation, vector-preserving compression, and digital-signature certificate workflows) are not claimed by this build.
+
+## Audit and implementation caveats (December 2026)
+
+The Tools listing is routed to real operations, but **this is not Adobe Acrobat Reader, nor an exact visual or functional replica**. Adobe's proprietary Liquid Mode, PDF accessibility heuristics, certificate-based digital signatures, cloud collaboration, scripting/Preflight, advanced conversion, and complex/XFA forms are not implemented. "Text reading view" is selectable PDF text in extraction order, not genuine Adobe Liquid Mode. Drawn/typed signatures are visible marks, **not cryptographic digital signatures**. Read-aloud uses the Android system's installed speech engine and cannot read images before OCR. Image export produces JPEGs in ZIP and does not change the current PDF. Batch workflows perform selected actions locally and report failures in `batch_report.txt`; processed PDFs are not uploaded.
+
+See `AUDIT.md` for the feature-by-feature status, security constraints and verification requirements. This source archive requires Android SDK 35, JDK 17, and Gradle 8.9 to compile. Test generated PDFs on real devices and third-party readers before production use.

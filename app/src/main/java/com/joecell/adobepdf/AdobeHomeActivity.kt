@@ -83,7 +83,7 @@ private fun persistHomeDocuments(context: Context, documents: List<PdfHomeDocume
     val ordered = documents.map { it.uri.toString() }.distinct()
     val starred = documents.filter { it.starred }.map { it.uri.toString() }.toMutableSet()
     val editor = prefs.edit().putString("recent_uris", ordered.joinToString("\n")).putStringSet("starred_uris", starred)
-    documents.forEach { editor.putString("name_\${it.uri}", it.name) }
+    documents.forEach { editor.putString("name_${it.uri}", it.name) }
     editor.apply()
 }
 private fun rememberHomeDocument(context: Context, uri: Uri, current: List<PdfHomeDocument>): List<PdfHomeDocument> {
@@ -254,7 +254,6 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
     var recentTab by remember { mutableStateOf("Recent") }
     var showSettings by remember { mutableStateOf(false) }
     val categories = listOf("All", "Flyer", "Resume", "Instagram post", "Card")
-    val recent = remember { mutableStateListOf("Welcome.pdf") }
 
 
     Scaffold(
@@ -268,7 +267,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                     OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f),
                         placeholder = { Text("Search PDFs") }, singleLine = true, shape = RoundedCornerShape(24.dp))
                 } else {
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.PictureAsPdf, "Adobe PDF", tint = Color(0xFFED1C24), modifier = Modifier.size(32.dp)); Spacer(Modifier.width(8.dp)); Text("Acrobat", color = AdobeInk, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.PictureAsPdf, "PDF Workspace", tint = Color(0xFFED1C24), modifier = Modifier.size(32.dp)); Spacer(Modifier.width(8.dp)); Text("PDF Workspace", color = AdobeInk, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
                 }
                 IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }) { Icon(Icons.Default.Search, "Search", tint = AdobeInk) }
                 IconButton(onClick = { showSettings = true }) {
@@ -345,6 +344,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
                     "Compress PDF" -> pickPdfForCompression()
                     "Images to PDF" -> context.startActivity(Intent(context, MainActivity::class.java).putExtra("create_pdf_from_images", true))
                     "Merge PDFs" -> pickPdfsForMerge()
+                    "Batch PDF workflows" -> context.startActivity(Intent(context, MainActivity::class.java).putExtra("show_batch_tools", true))
                     else -> pickPdfForTool(toolName)
                 }
             }
@@ -356,7 +356,7 @@ private fun AdobeHomeRoot(onOpenWorkspace: () -> Unit, onOpenPdf: (Uri) -> Unit)
             title = { Text("Settings") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Acrobat PDF preferences", color = AdobeMuted, fontSize = 13.sp)
+                    Text("PDF workspace preferences", color = AdobeMuted, fontSize = 13.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = showQuickActions, onCheckedChange = {
                             showQuickActions = it
@@ -931,8 +931,9 @@ private fun ToolsContent(modifier: Modifier, onClick: (String) -> Unit) {
         PdfTool("Add form fields", "Inspect and fill interactive PDF forms", "Edit", Icons.Default.EditNote),
         PdfTool("Add comments", "Highlight, annotate and review pages", "Edit", Icons.Default.Comment),
         PdfTool("Organize pages", "Reorder, rotate, duplicate, extract or delete pages", "Organize", Icons.Default.Reorder),
+        PdfTool("Batch PDF workflows", "Run operations across multiple local PDFs", "Organize", Icons.Default.FolderZip),
         PdfTool("Merge PDFs", "Combine multiple PDF documents", "Organize", Icons.Default.MergeType),
-        PdfTool("Split PDF", "Extract selected pages into a new document", "Organize", Icons.Default.ContentCut),
+        PdfTool("Split PDF", "Save each page as an individual PDF inside a ZIP", "Organize", Icons.Default.ContentCut),
         PdfTool("Remove blank pages", "Detect and remove empty pages", "Organize", Icons.Default.AutoDelete),
         PdfTool("Compress PDF", "Reduce the size of image-heavy documents", "Optimize", Icons.Default.Compress),
         PdfTool("Crop PDF", "Trim page margins", "Optimize", Icons.Default.Crop),

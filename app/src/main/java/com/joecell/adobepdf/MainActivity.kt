@@ -2,6 +2,7 @@ package com.joecell.adobepdf
 
 import android.net.Uri
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
@@ -22,6 +23,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -94,6 +96,7 @@ private fun PdfHome() {
     val runOcrOnOpen = remember { launchIntent?.getBooleanExtra("run_ocr_on_open", false) == true }
     val compressPdfOnOpen = remember { launchIntent?.getBooleanExtra("compress_pdf_on_open", false) == true }
     val toolActionOnOpen = remember { launchIntent?.getStringExtra("tool_action_on_open").orEmpty() }
+    val openBatchTools = remember { launchIntent?.getBooleanExtra("show_batch_tools", false) == true }
     val mergePdfUris = remember {
         launchIntent?.getParcelableArrayListExtra<Uri>("merge_pdf_uris")?.toList().orEmpty()
     }
@@ -247,8 +250,36 @@ private fun PdfHome() {
     var activeBottomTool by remember { mutableStateOf("Edit PDF") }
     var showMoreTools by remember { mutableStateOf(false) }
     var showEditorWorkspace by remember { mutableStateOf(false) }
-    var soundMuted by remember { mutableStateOf(true) }
-    var showLiquidModeInfo by remember { mutableStateOf(false) }
+    var readAloud by remember { mutableStateOf(false) }
+    var showReflowText by remember { mutableStateOf(false) }
+    var reflowDocumentText by remember { mutableStateOf("") }
+    var reflowBusy by remember { mutableStateOf(false) }
+    var searchMatches by remember { mutableStateOf<List<PdfSearchMatch>>(emptyList()) }
+    var searchBusy by remember { mutableStateOf(false) }
+    var batchAction by remember { mutableStateOf("Rotate pages") }
+    var showBatchDialog by remember { mutableStateOf(false) }
+    var lastProtectedPassword by remember { mutableStateOf<String?>(null) }
+    val readerListState = rememberLazyListState()
+    var speechReady by remember { mutableStateOf(false) }
+    val textToSpeech = remember(context) {
+        TextToSpeech(context.applicationContext, { status -> speechReady = status == TextToSpeech.SUCCESS })
+    }
+    DisposableEffect(textToSpeech) {
+        onDispose { textToSpeech.stop(); textToSpeech.shutdown() }
+    }
+    LaunchedEffect(activeUri) {
+        textToSpeech.stop()
+        readAloud = false
+        showReflowText = false
+        reflowDocumentText = ""
+        searchMatches = emptyList()
+    }
+
+    LaunchedEffect(pageCount, showImageExportDialog) {
+        if (showImageExportDialog && exportLastPage == "1" && pageCount > 1) exportLastPage = pageCount.toString()
+    }
+
+    LaunchedEffect(openBatchTools) { if (openBatchTools) showBatchDialog = true }
 
     val pageOrder = remember { mutableStateListOf<Int>() }
     val selectedPages = remember { mutableStateListOf<Int>() }
@@ -268,12 +299,12 @@ private fun PdfHome() {
     val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val file = zipOutput
         if (uri != null && file != null) runCatching { engine.saveToUri(file, context.contentResolver, uri) }
-            .onSuccess { message = "Images ZIP saved successfully." }
+            .onSuccess { message = "ZIP archive saved successfully." }
             .onFailure { message = it.message ?: "ZIP save failed." }
     }
     val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val file = output
-        if (uri != null && file != null) runCatching { engine.savePdfToUri(file, context.contentResolver, uri) }
+        if (uri != null && file != null) runCatching { engine.savePdfToUri(file, context.contentResolver, uri, lastProtectedPassword) }
             .onSuccess { verification -> message = "Saved and reopened successfully · ${verification.pageCount} pages · ${verification.byteCount} bytes. Original PDF is unchanged." }
             .onFailure { message = it.message ?: "Save failed." }
     }
@@ -313,10 +344,14 @@ private fun PdfHome() {
                     }
                 }
                 val result = withContext(Dispatchers.IO) { task() }
-                if (beforeSnapshot != null) { editHistory.record(beforeSnapshot!!, result, label); historyRevision++ }
+                if (label == "Protecting PDF") beforeSnapshot?.delete()
+                else if (beforeSnapshot != null) { editHistory.record(beforeSnapshot!!, result, label); historyRevision++ }
                 output = result
-                activeUri = Uri.fromFile(result)
-                message = "$label completed. Undo is available; save the PDF to keep changes."
+                lastProtectedPassword = if (label == "Protecting PDF") userPassword else null
+                if (label == "Protecting PDF") { userPassword = ""; ownerPassword = "" }
+                else activeUri = Uri.fromFile(result)
+                message = if (label == "Protecting PDF") "Protected copy ready to save. The unlocked source remains open in the reader."
+                    else "$label completed. Undo is available; save the PDF to keep changes."
             } catch (e: Exception) { beforeSnapshot?.delete(); message = e.message ?: "$label failed." }
             finally { busy = false }
         }
@@ -407,6 +442,19 @@ private fun PdfHome() {
         else if (uris.isNotEmpty()) message = "Select at least two PDFs to merge."
     }
 
+    val pickBatchPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) scope.launch {
+            busy = true
+            message = "Running $batchAction on ${uris.size} PDF(s)…"
+            try {
+                val result = withContext(Dispatchers.IO) { engine.batchProcess(uris, batchAction) }
+                zipOutput = result.archive
+                message = "Batch complete: ${result.succeeded} succeeded, ${result.failed} failed. Save the ZIP with the per-file report."
+            } catch (e: Exception) { message = e.message ?: "Batch processing failed." }
+            finally { busy = false }
+        }
+    }
+
     val pickImagesForPdf = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { imageUris ->
         if (imageUris.isNotEmpty()) runOperation("Converting images to PDF") { engine.imagesToPdf(imageUris) }
     }
@@ -470,7 +518,15 @@ private fun PdfHome() {
             "Edit PDF" -> { showEditorWorkspace = true; activeBottomTool = "Edit PDF"; message = "Edit PDF workspace ready. Select existing text or choose an editing tool." }
             "Fill & Sign" -> showSignatureDialog = true
             "Add comments" -> showNoteDialog = true
-            "Organize pages", "Split PDF" -> screen = PdfScreen.ORGANIZER
+            "Organize pages" -> screen = PdfScreen.ORGANIZER
+            "Split PDF" -> {
+                busy = true
+                try {
+                    zipOutput = withContext(Dispatchers.IO) { engine.splitToZip(launchUri) }
+                    message = "Split complete: $pageCount single-page PDFs. Use Save ZIP."
+                } catch (e: Exception) { message = e.message ?: "Split failed." }
+                finally { busy = false }
+            }
             "Remove blank pages" -> runOperation("Removing blank pages") { engine.removeBlankPages(launchUri) }
             "PDF to images" -> {
                 exportLastPage = pageCount.coerceAtLeast(1).toString()
@@ -481,6 +537,7 @@ private fun PdfHome() {
             "Unlock PDF" -> showUnlockDialog = true
             "Redact PDF" -> showRedactDialog = true
             "Edit metadata" -> showMetadataDialog = true
+            "Batch PDF workflows" -> showBatchDialog = true
             "Add form fields" -> {
                 busy = true
                 try {
@@ -488,7 +545,7 @@ private fun PdfHome() {
                     formFieldName = formFieldNames.firstOrNull().orEmpty()
                     formFieldValue = ""
                     showFormDialog = true
-                    if (formFieldNames.isEmpty()) message = "This PDF has no existing interactive form fields to fill."
+                    if (formFieldNames.isEmpty()) message = "No existing form fields. Choose Create field to add one."
                 } catch (e: Exception) { message = e.message ?: "Could not inspect form fields." }
                 finally { busy = false }
             }
@@ -544,8 +601,38 @@ private fun PdfHome() {
                 },
                 actions = {
                     if (screen == PdfScreen.VIEWER && activeUri != null) {
-                        IconButton(onClick = { soundMuted = !soundMuted }) { Icon(if (soundMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, "Toggle read aloud", tint = Ink) }
-                        IconButton(onClick = { showLiquidModeInfo = true }) { Icon(Icons.Default.WaterDrop, "Liquid Mode", tint = Ink) }
+                        IconButton(onClick = {
+                            if (readAloud) { textToSpeech.stop(); readAloud = false }
+                            else if (!speechReady) message = "Android text-to-speech is not ready. Check that a speech engine is installed."
+                            else {
+                                val readingUri = activeUri ?: return@IconButton
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { engine.getDocumentText(readingUri) } }
+                                        .onSuccess { text ->
+                                            if (text.isBlank()) message = "No selectable text. Use OCR before reading aloud."
+                                            else {
+                                                // Android TTS has an utterance length limit. Speak in bounded chunks.
+                                                textToSpeech.language = java.util.Locale.getDefault()
+                                                text.chunked(2500).forEachIndexed { index, chunk ->
+                                                    textToSpeech.speak(chunk, if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "pdf_$index")
+                                                }
+                                                readAloud = true
+                                            }
+                                        }.onFailure { message = it.message ?: "Read aloud failed." }
+                                }
+                            }
+                        }) { Icon(if (readAloud) Icons.Default.VolumeUp else Icons.Default.VolumeOff, "Read aloud / stop", tint = Ink) }
+                        IconButton(onClick = {
+                            showReflowText = true
+                            val readingUri = activeUri ?: return@IconButton
+                            scope.launch {
+                                reflowBusy = true
+                                runCatching { withContext(Dispatchers.IO) { engine.getDocumentText(readingUri) } }
+                                    .onSuccess { reflowDocumentText = it }
+                                    .onFailure { message = it.message ?: "Text view failed." }
+                                reflowBusy = false
+                            }
+                        }) { Icon(Icons.Default.Article, "Reflowed text view", tint = Ink) }
                         IconButton(onClick = { showDocumentSearch = true }) { Icon(Icons.Default.Search, "Search in PDF", tint = Ink) }
                         IconButton(onClick = {
                             runCatching {
@@ -555,7 +642,11 @@ private fun PdfHome() {
                                 } else {
                                     val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                                         type = "application/pdf"
-                                        putExtra(android.content.Intent.EXTRA_STREAM, documentUri)
+                                        val sharable = if (documentUri.scheme == "file") {
+                                            androidx.core.content.FileProvider.getUriForFile(context,
+                                                "${context.packageName}.fileprovider", File(documentUri.path ?: error("Invalid PDF path.")))
+                                        } else documentUri
+                                        putExtra(android.content.Intent.EXTRA_STREAM, sharable)
                                         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
                                     context.startActivity(android.content.Intent.createChooser(shareIntent, "Share PDF"))
@@ -633,6 +724,9 @@ private fun PdfHome() {
                     exportLastPage = pageCount.takeIf { it > 0 }?.toString() ?: "1"
                     showImageExportDialog = true
                 } }
+                item { ToolCard("Batch PDF workflows", "Rotate, remove metadata, OCR or compress multiple PDFs into a ZIP", Icons.Default.FolderZip, busy) {
+                    showBatchDialog = true
+                } }
                 item { ToolCard("Images to PDF", "Combine photos and images into a multi-page PDF", Icons.Default.Collections, busy) {
                     pickImagesForPdf.launch("image/*")
                 } }
@@ -681,6 +775,7 @@ private fun PdfHome() {
                     // Zoom is gesture-only: pinch with two fingers or double-tap.
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
+                        state = readerListState,
                         userScrollEnabled = zoom <= 1.001f,
                         modifier = Modifier.fillMaxSize()
                             .pointerInput(Unit) {
@@ -739,7 +834,7 @@ private fun PdfHome() {
                         }
                     }
                     }
-                    if (busy || output != null || message != "Your documents stay on this device during processing.") {
+                    if (busy || output != null || zipOutput != null || message != "Your documents stay on this device during processing.") {
                         Surface(color = Color.White) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -748,6 +843,7 @@ private fun PdfHome() {
                                 }
                                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                 if (output != null) TextButton(onClick = { saveFile.launch(output!!.name) }) { Icon(Icons.Default.SaveAlt, null); Text("Save") }
+                                if (zipOutput != null) TextButton(onClick = { saveZip.launch(zipOutput!!.name) }) { Icon(Icons.Default.FolderZip, null); Text("Save ZIP") }
                             }
                         }
                     }
@@ -794,11 +890,19 @@ private fun PdfHome() {
                         onDismissRequest = { showMoreTools = false },
                         title = { Text("More tools") },
                         text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("Organize pages", "Add text", "Add image", "Position text", "Edit annotations", "Create form field", "Replace existing text", "Whiteout", "Underline", "Strikethrough", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
+                            listOf("Organize pages", "Split PDF", "Add text", "Add image", "Position text", "Edit annotations", "Create form field", "Replace existing text", "Whiteout", "Underline", "Strikethrough", "Redact", "Crop", "Merge PDFs", "OCR", "Export images", "Protect PDF", "Document properties").forEach { item ->
                                 TextButton(onClick = {
                                     showMoreTools = false
                                     when (item) {
                                         "Organize pages" -> screen = PdfScreen.ORGANIZER
+                                        "Split PDF" -> scope.launch {
+                                            busy = true
+                                            try {
+                                                zipOutput = withContext(Dispatchers.IO) { engine.splitToZip(activeUri ?: uri) }
+                                                message = "Pages split into individual PDFs. Use Save ZIP."
+                                            } catch (e: Exception) { message = e.message ?: "Split failed." }
+                                            finally { busy = false }
+                                        }
                                         "Add text" -> showTextDialog = true
                                         "Add image" -> showImagePlacementDialog = true
                                         "Position text" -> showPositionDialog = true
@@ -927,11 +1031,18 @@ private fun PdfHome() {
             }
         }
     }
-    if (showLiquidModeInfo) AlertDialog(
-        onDismissRequest = { showLiquidModeInfo = false },
-        title = { Text("Liquid Mode") },
-        text = { Text("Liquid Mode reflows PDF text for easier reading. This feature is not implemented in this app yet.") },
-        confirmButton = { TextButton(onClick = { showLiquidModeInfo = false }) { Text("Close") } }
+    if (showReflowText) AlertDialog(
+        onDismissRequest = { showReflowText = false },
+        title = { Text("Text reading view") },
+        text = {
+            Column {
+                Text("Selectable text in reading order. PDF columns, complex layouts and images are not reproduced here.", fontSize = 12.sp)
+                if (reflowBusy) CircularProgressIndicator()
+                else if (reflowDocumentText.isBlank()) Text("No selectable text found. Use OCR for scanned PDFs.")
+                else Text(reflowDocumentText, Modifier.verticalScroll(rememberScrollState()).heightIn(max = 420.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = { showReflowText = false }) { Text("Close") } }
     )
 
     if (showDocumentSearch) AlertDialog(
@@ -940,10 +1051,51 @@ private fun PdfHome() {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = documentSearchQuery, onValueChange = { documentSearchQuery = it }, label = { Text("Find in document") }, singleLine = true)
-                Text("Text search requires a searchable PDF. OCR can make scanned pages searchable.", color = Color.Gray, fontSize = 12.sp)
+                Text("Text search requires a searchable PDF. OCR can make scans searchable.", color = Color.Gray, fontSize = 12.sp)
+                if (searchBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("${searchMatches.size} matches", fontSize = 12.sp)
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    itemsIndexed(searchMatches) { _, match ->
+                        TextButton(onClick = {
+                            showDocumentSearch = false
+                            scope.launch { readerListState.animateScrollToItem(match.pageIndex) }
+                        }) {
+                            Text("Page ${match.pageIndex + 1}: ${match.excerpt}", maxLines = 3, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { showDocumentSearch = false }) { Text("Close") } }
+        confirmButton = { TextButton(enabled = !searchBusy && documentSearchQuery.isNotBlank(), onClick = {
+            val searchUri = activeUri ?: return@TextButton
+            scope.launch {
+                searchBusy = true
+                runCatching { withContext(Dispatchers.IO) { engine.searchText(searchUri, documentSearchQuery) } }
+                    .onSuccess { searchMatches = it }
+                    .onFailure { message = it.message ?: "Search failed."; searchMatches = emptyList() }
+                searchBusy = false
+            }
+        }) { Text("Find") } },
+        dismissButton = { TextButton(onClick = { showDocumentSearch = false }) { Text("Close") } }
+    )
+
+    if (showBatchDialog) AlertDialog(
+        onDismissRequest = { showBatchDialog = false },
+        title = { Text("Batch PDF workflows") },
+        text = { Column {
+            Text("Choose a local operation to run on up to 100 selected PDFs. Outputs and a success/error report are bundled into a ZIP.")
+            listOf("Rotate pages", "Remove metadata", "OCR PDF", "Compress PDF").forEach { action ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = batchAction == action, onClick = { batchAction = action })
+                    Text(action)
+                }
+            }
+        } },
+        confirmButton = { TextButton(onClick = {
+            showBatchDialog = false
+            pickBatchPdfs.launch(arrayOf("application/pdf"))
+        }) { Text("Choose PDFs") } },
+        dismissButton = { TextButton(onClick = { showBatchDialog = false }) { Text("Cancel") } }
     )
 
     if (showHistoryDialog) AlertDialog(
@@ -1064,8 +1216,14 @@ private fun PdfHome() {
             val dimension = exportMaxDimension.toIntOrNull() ?: 0
             showImageExportDialog = false
             if (uri != null) {
-                runOperation("Exporting PDF pages to images") {
-                    engine.exportPagesAsImages(uri, first, last, quality, dimension).also { zipOutput = it }
+                scope.launch {
+                    busy = true
+                    message = "Exporting PDF pages to images…"
+                    try {
+                        zipOutput = withContext(Dispatchers.IO) { engine.exportPagesAsImages(uri, first, last, quality, dimension) }
+                        message = "Image ZIP is ready. Use Save ZIP to export the archive."
+                    } catch (e: Exception) { message = e.message ?: "Image export failed." }
+                    finally { busy = false }
                 }
             }
         }) { Text("Export images") } },
@@ -1082,7 +1240,7 @@ private fun PdfHome() {
         } },
         confirmButton = { TextButton(onClick = {
             showCompressionDialog = false
-            selected.firstOrNull()?.let { uri -> runOperation("Compressing PDF") { engine.compressPdf(uri, compressionQuality.toInt()) } }
+            activeUri?.let { uri -> runOperation("Compressing PDF") { engine.compressPdf(uri, compressionQuality.toInt()) } }
         }) { Text("Compress") } },
         dismissButton = { TextButton(onClick = { showCompressionDialog = false }) { Text("Cancel") } }
     )
@@ -1096,7 +1254,7 @@ private fun PdfHome() {
             OutlinedTextField(value = metadataSubject, onValueChange = { metadataSubject = it }, label = { Text("Subject") }, singleLine = true)
             OutlinedTextField(value = metadataKeywords, onValueChange = { metadataKeywords = it }, label = { Text("Keywords") }, singleLine = true)
         } },
-        confirmButton = { TextButton(onClick = { showMetadataDialog = false; selected.firstOrNull()?.let { uri -> runOperation("Updating metadata") { engine.updateMetadata(uri, metadataTitle, metadataAuthor, metadataSubject, metadataKeywords) } } }) { Text("Apply") } },
+        confirmButton = { TextButton(onClick = { showMetadataDialog = false; activeUri?.let { uri -> runOperation("Updating metadata") { engine.updateMetadata(uri, metadataTitle, metadataAuthor, metadataSubject, metadataKeywords) } } }) { Text("Apply") } },
         dismissButton = { TextButton(onClick = { showMetadataDialog = false }) { Text("Cancel") } }
     )
     if (showCropDialog) AlertDialog(
@@ -1113,7 +1271,7 @@ private fun PdfHome() {
             val l = cropLeft.toFloatOrNull(); val t = cropTop.toFloatOrNull()
             val r = cropRight.toFloatOrNull(); val b = cropBottom.toFloatOrNull()
             if (l == null || t == null || r == null || b == null) message = "Enter valid crop percentages."
-            else { showCropDialog = false; selected.firstOrNull()?.let { uri -> runOperation("Cropping PDF") { engine.cropPages(uri, l / 100f, t / 100f, r / 100f, b / 100f) } } }
+            else { showCropDialog = false; activeUri?.let { uri -> runOperation("Cropping PDF") { engine.cropPages(uri, l / 100f, t / 100f, r / 100f, b / 100f) } } }
         }) { Text("Crop pages") } },
         dismissButton = { TextButton(onClick = { showCropDialog = false }) { Text("Cancel") } }
     )
@@ -1126,7 +1284,7 @@ private fun PdfHome() {
         } },
         confirmButton = { TextButton(onClick = {
             showUnlockDialog = false
-            selected.firstOrNull()?.let { uri -> runOperation("Unlocking PDF") { engine.unlockPdf(uri, unlockPassword) } }
+            activeUri?.let { uri -> runOperation("Unlocking PDF") { engine.unlockPdf(uri, unlockPassword) } }
             unlockPassword = ""
         }) { Text("Unlock") } },
         dismissButton = { TextButton(onClick = { showUnlockDialog = false }) { Text("Cancel") } }
@@ -1139,7 +1297,7 @@ private fun PdfHome() {
             OutlinedTextField(value = ownerPassword, onValueChange = { ownerPassword = it }, label = { Text("Owner password (8+ characters)") }, singleLine = true)
             Text("The open password is required to view the output. Keep both passwords safe.", color = Color.Gray, fontSize = 12.sp)
         } },
-        confirmButton = { TextButton(onClick = { showProtectDialog = false; selected.firstOrNull()?.let { uri -> runOperation("Protecting PDF") { engine.protectPdf(uri, userPassword, ownerPassword) } } }) { Text("Protect") } },
+        confirmButton = { TextButton(onClick = { showProtectDialog = false; activeUri?.let { uri -> runOperation("Protecting PDF") { engine.protectPdf(uri, userPassword, ownerPassword) } } }) { Text("Protect") } },
         dismissButton = { TextButton(onClick = { showProtectDialog = false }) { Text("Cancel") } }
     )
 
@@ -1452,6 +1610,7 @@ private fun PdfHome() {
                 }
                 OutlinedTextField(value = formFieldValue, onValueChange = { formFieldValue = it }, label = { Text("Value") })
             } else Text("No editable AcroForm fields were found in this document.")
+            TextButton(onClick = { showFormDialog = false; showCreateFormFieldDialog = true }) { Text("Create a new text field") }
         } },
         confirmButton = { TextButton(enabled = formFieldName.isNotBlank() && formFieldValue.isNotEmpty(), onClick = {
             showFormDialog = false
