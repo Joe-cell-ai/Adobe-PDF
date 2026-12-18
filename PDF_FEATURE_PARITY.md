@@ -1,6 +1,6 @@
 # PDF feature parity tracker
 
-Last reviewed: 2026-12-17
+Last reviewed: 2026-12-18
 Repository: `Joe-cell-ai/Adobe-PDF`
 Working branch: `feature/sejda-editor-complete`
 
@@ -230,3 +230,19 @@ No PR was opened, no changes were made to main, and no device test was available
 - No source implementation was changed during this audit. This commit only records CI evidence and preserves honest capability classifications.
 - AI-removal status remains **Unverified** globally. A narrow string scan of selected Kotlin/manifest files is not sufficient to certify all menus, resources, accessibility labels, system actions and runtime entry points.
 - Latest audit date: 2026-12-16.
+
+
+## 18 December 2026 live repository reconciliation
+
+- Current feature branch ref at review: `7e43664147c2a7c68096c291ccf55105caa7d43b`.
+- Latest push-triggered feature-branch CI for that exact SHA: run #389 (`49966839266`), completed successfully. Unit tests, debug APK assembly and artifact upload all passed.
+- Artifact: `adobe-pdf-debug-apk`, ID `17076708412`, 45,985,582 bytes, expires 17 March 2027. This is a CI debug artifact, not a device-tested release.
+- Run #390 (`49966853647`) also passed but was dispatched against older feature commit `4e038416d804707e2b3c3ceeb38d2ed50ac54d24`; it is not newer code than branch head #389.
+- The repository's `main` branch has advanced independently to `4aeff43bed073579a2a16a44e976b75bf4a332b0`. It contains a 17 December audited-source import (`e2dc414`) adding document-wide search, Android TTS read-aloud, batch workflows, split-to-ZIP, FileProvider sharing, and related routing/security changes. **Those changes are not present on this feature branch.** Do not describe them as implemented in this branch or build an APK from main as the feature-branch deliverable. A deliberate source reconciliation is required before the final PR; no automatic overwrite or main-branch commit is authorized.
+- The current feature branch's native vector page-number operation and its validation tests are present. CI #389 proves the branch compiles and its JVM tests pass, but no PDF fixture round-trip assertion or device rendering test was found for page-number placement. Keep the feature **Partial** until save/reopen and visual placement are verified.
+- No Android emulator/device instrumentation run was found in the workflow. No physical-device result is available.
+- No open PR was found at the time of review.
+
+### Reconciliation risks in the newer main-branch import
+
+The main-branch audit describes useful routes but explicitly records limitations: compression rasterizes pages and loses selectable text, vectors, forms and links; redaction rasterizes the document to remove source objects but loses PDF semantics; OCR uses the bundled Latin model and needs rotated/non-Latin testing; drawn/typed signatures are not certificate-backed digital signatures. These must remain accurately labelled. The import is not evidence of Acrobat parity and should be reviewed against this branch before integration.
