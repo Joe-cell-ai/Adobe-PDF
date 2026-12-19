@@ -1,6 +1,6 @@
 # PDF feature parity tracker
 
-Last reviewed: 2026-12-18
+Last reviewed: 2026-12-19
 Repository: `Joe-cell-ai/Adobe-PDF`
 Working branch: `feature/sejda-editor-complete`
 
@@ -246,3 +246,11 @@ No PR was opened, no changes were made to main, and no device test was available
 ### Reconciliation risks in the newer main-branch import
 
 The main-branch audit describes useful routes but explicitly records limitations: compression rasterizes pages and loses selectable text, vectors, forms and links; redaction rasterizes the document to remove source objects but loses PDF semantics; OCR uses the bundled Latin model and needs rotated/non-Latin testing; drawn/typed signatures are not certificate-backed digital signatures. These must remain accurately labelled. The import is not evidence of Acrobat parity and should be reviewed against this branch before integration.
+
+
+## 2026-12-19 implementation note
+
+- Added `PdfTextSearch.matches()` as a bounded, locale-independent substring search helper over extracted page text. It returns page index, normalized context excerpt, and UTF-16 text offset; invalid negative page indices and result limits are rejected.
+- Added JVM tests for case-insensitive matches, page/offset preservation, empty/missing terms, result limits, overlapping terms, and invalid arguments.
+- This is the search algorithm layer only. It does **not** by itself establish that the viewer search UI is wired to it or that search results navigate/highlight correctly. Keep document-wide search **Partial** until UI integration and save/open/device tests are verified.
+- Branch reconciliation remains necessary: `main` contains a larger reader/tool change set (including search UI, text-to-speech, batch processing, split-to-ZIP and FileProvider sharing) that is not yet integrated into this branch. Do not merge the broad `MainActivity.kt`/`PdfEngine.kt` changes without reviewing their interaction with this branch's editing work.
